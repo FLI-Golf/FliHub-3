@@ -291,6 +291,7 @@ test('transitive accounting terminal dependencies exclude provider, workers, and
 	const root = new URL('../', import.meta.url);
 	const expected = new Set([
 		'tools/development/reservation-accounting-preview.mjs',
+		'tools/development/advisory-terminal.mjs',
 		...[
 			'reservation-accounting',
 			'accounting-storage',

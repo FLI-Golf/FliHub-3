@@ -10,6 +10,7 @@ import {
 	offlineAuthority,
 	openReservationLedger
 } from '../intelligence/real-context/reservation-accounting.ts';
+import { approvalPrompt, printExactDisclosure } from './advisory-terminal.mjs';
 
 const [, , command, ...args] = process.argv;
 const directory = join(userInfo().homedir, '.flihub-advisory-synthetic-accounting-v1');
@@ -49,16 +50,30 @@ try {
 		try {
 			session = await prepareDispatchSession(collectQualified, args[0]);
 			if (!abort.signal.aborted) {
-				console.log(`Exact disclosure SHA-256: ${session.disclosureDigest}\n${session.disclosure}`);
-				console.log(`Exact fixture request SHA-256: ${session.requestDigest}\n${session.request}`);
+				printExactDisclosure(session);
 				const review = await question(
-					'Type APPROVE followed by the disclosure digest, or Enter to cancel: '
+					approvalPrompt({
+						title: '1. Exact disclosure review',
+						scope:
+							'Confirms the displayed disclosure locally. This grants no reservation, dispatch, or engineering authority.',
+						digestLabel: 'Disclosure SHA-256',
+						digest: session.disclosureDigest,
+						command: 'APPROVE'
+					})
 				);
 				if (review && (await session.confirm(review))) {
-					console.log('Local review confirmed. No dispatch authority issued.');
+					console.log('Disclosure review confirmed.');
+					console.log('Exact accounting binding JSON');
 					console.log(session.accountingBinding);
 					const answer = await question(
-						`Separately type AUTHORIZE ACCOUNTING ${session.accountingDigest}, or Enter to cancel: `
+						approvalPrompt({
+							title: '2. Synthetic accounting authorization',
+							scope:
+								'Permits one attempt to reserve against the displayed binding and synthetic limits after a freshness check. This grants no live dispatch or engineering authority.',
+							digestLabel: 'Accounting authorization SHA-256',
+							digest: session.accountingDigest,
+							command: 'AUTHORIZE ACCOUNTING'
+						})
 					);
 					const grant = session.authorizeAccounting(answer);
 					if (grant && !abort.signal.aborted) {
@@ -95,9 +110,22 @@ try {
 									);
 							} else if (step !== 'HOLD')
 								print(ledger.reconcile(reserved.receipt, 'release-unclaimed'));
-						} else console.log('Reservation unavailable or denied. Use manual review.');
-					} else console.log('No accounting authorization issued.');
-				} else console.log(review ? 'Review rejected.' : 'Local review cancelled.');
+						} else
+							console.log(
+								'Reservation unavailable or denied. Start a new review to retry, or use manual review.'
+							);
+					} else
+						console.log(
+							answer
+								? 'Accounting authorization unavailable. Start a new review to retry.'
+								: 'Accounting authorization cancelled.'
+						);
+				} else
+					console.log(
+						review
+							? 'Review rejected or expired. Start a new review to retry.'
+							: 'Local review cancelled.'
+					);
 			}
 		} catch (error) {
 			if (!abort.signal.aborted) throw error;

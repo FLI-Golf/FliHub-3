@@ -3,6 +3,7 @@ import { ownerAccountId } from '../intelligence/real-context/collector.ts';
 import { isObjective } from '../intelligence/real-context/contract.ts';
 import { prepareDispatchSession } from '../intelligence/real-context/dispatch-authorization.ts';
 import { collectQualified } from '../intelligence/real-context/qualified-collection.ts';
+import { approvalPrompt, printExactDisclosure } from './advisory-terminal.mjs';
 
 const objective = process.argv[2];
 const optional = process.argv[3] === '--include-engineering-qualification';
@@ -32,17 +33,31 @@ if (
 		);
 		session = await prepareDispatchSession(collectQualified, objective, optional);
 		if (!abort.signal.aborted) {
-			console.log(`Exact disclosure SHA-256: ${session.disclosureDigest}\n${session.disclosure}`);
-			console.log(`Exact fixture request SHA-256: ${session.requestDigest}\n${session.request}`);
+			printExactDisclosure(session);
 			const review = await io.question(
-				'Type APPROVE followed by the disclosure digest, or Enter to cancel: ',
+				approvalPrompt({
+					title: '1. Exact disclosure review',
+					scope:
+						'Confirms the displayed disclosure locally. This grants no reservation, dispatch, or engineering authority.',
+					digestLabel: 'Disclosure SHA-256',
+					digest: session.disclosureDigest,
+					command: 'APPROVE'
+				}),
 				{ signal: abort.signal }
 			);
 			if (review && (await session.confirm(review))) {
-				console.log('Review confirmed locally. It grants no dispatch authority.');
+				console.log('Disclosure review confirmed.');
+				console.log('Exact simulation binding JSON');
 				console.log(session.authorizationPreview);
 				const authorize = await io.question(
-					`Separately type AUTHORIZE SIMULATION ${session.bindingDigest}, or Enter to cancel: `,
+					approvalPrompt({
+						title: '2. Offline simulation authorization',
+						scope:
+							'Permits one in-process fixture redemption after a freshness check. This grants no reservation, live dispatch, or engineering authority.',
+						digestLabel: 'Simulation authorization SHA-256',
+						digest: session.bindingDigest,
+						command: 'AUTHORIZE SIMULATION'
+					}),
 					{ signal: abort.signal }
 				);
 				const grant = session.authorize(authorize);
@@ -50,8 +65,18 @@ if (
 					const result = await session.redeem(grant, session.request, ownerAccountId);
 					if (result) console.log(JSON.stringify(result));
 					else console.log('Authorization invalidated. No external request occurred.');
-				} else console.log('No simulation authorization issued.');
-			} else console.log(review ? 'Review rejected.' : 'Local review cancelled.');
+				} else
+					console.log(
+						authorize
+							? 'Simulation authorization unavailable. Start a new review to retry.'
+							: 'Simulation authorization cancelled.'
+					);
+			} else
+				console.log(
+					review
+						? 'Review rejected or expired. Start a new review to retry.'
+						: 'Local review cancelled.'
+				);
 		}
 	} catch {
 		if (!abort.signal.aborted) {

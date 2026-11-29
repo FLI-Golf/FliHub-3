@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline/promises';
 import { createCollector } from '../intelligence/real-context/collector.ts';
 import { isObjective } from '../intelligence/real-context/contract.ts';
 import { prepareRealContextReview } from '../intelligence/real-context/review.ts';
+import { approvalPrompt } from './advisory-terminal.mjs';
 
 const objective = process.argv[2];
 const includeQualification = process.argv[3] === '--include-engineering-qualification';
@@ -28,11 +29,17 @@ if (
 		console.log('Offline disclosure preview. Only bounded Git and GitHub reads are performed.');
 		review = await prepareRealContextReview(createCollector(), objective, includeQualification);
 		console.log(`Context SHA-256: ${review.contextDigest}`);
-		console.log(`Review SHA-256: ${review.reviewDigest}`);
 		console.log(`Exact canonical UTF-8 review candidate (${review.bytes} bytes):`);
 		console.log(review.canonicalPayload);
 		const answer = await io.question(
-			'Type APPROVE followed by the review SHA-256, or press Enter to cancel: ',
+			approvalPrompt({
+				title: 'Exact disclosure review',
+				scope:
+					'Confirms the displayed disclosure locally. This grants no reservation, dispatch, or engineering authority.',
+				digestLabel: 'Review SHA-256',
+				digest: review.reviewDigest,
+				command: 'APPROVE'
+			}),
 			{ signal: abort.signal }
 		);
 		if (!answer || abort.signal.aborted) console.log('Local review cancelled.');

@@ -337,6 +337,9 @@ node tools/development/dispatch-authorization-preview.mjs funding-draft-reconcil
 
 Review both exact JSON lines and digests. Enter `APPROVE <disclosure-digest>`
 then the separately displayed `AUTHORIZE SIMULATION <binding-digest>` challenge.
+Copy each complete input line from the terminal and paste it at its own input
+prompt. The disclosure step confirms local review. The simulation step permits
+a single in-process redemption after revalidation.
 The redemption receipt shows zero external requests. Enter cancellation and
 wrong approval leave manual review available. Independent verification should
 hash the exact UTF-8 lines without a trailing newline, reproduce focused and
@@ -400,9 +403,14 @@ node tools/development/reservation-accounting-preview.mjs reconcile release-uncl
 ```
 
 The terminal demo uses one dedicated ledger under the operator home directory.
-It performs bounded authenticated GitHub reads for real-context evidence. Enter
-the exact disclosure approval and then the displayed separate accounting
-challenge. After reservation, CLAIM and SETTLE exercise the fixture. HOLD leaves
+It performs bounded authenticated GitHub reads for real-context evidence. Copy
+and paste the complete `APPROVE <disclosure-digest>` line for local review, then
+review the accounting binding and copy the separate
+`AUTHORIZE ACCOUNTING <accounting-digest>` line. This second step permits one
+synthetic reservation attempt after a freshness check. At either prompt, press
+Enter with no input to cancel. If the review expires, rerun the preview and
+review the new disclosure before entering its new approval and authorization.
+After reservation, CLAIM and SETTLE exercise the fixture. HOLD leaves
 a reserved row available for inspection by another process, and Enter releases
 an unclaimed row. After claim, Enter instead records uncertainty. Interrupted
 sessions leave durable state for inspection. Use the explicit

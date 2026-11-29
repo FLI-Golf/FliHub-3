@@ -413,6 +413,7 @@ test('transitive preview imports are closed over approved local modules and narr
 	const prefix = 'tools/intelligence/real-context/';
 	const allowed = new Set([
 		'tools/development/dispatch-authorization-preview.mjs',
+		'tools/development/advisory-terminal.mjs',
 		...['dispatch-authorization', 'qualified-collection', 'collector', 'contract', 'review'].map(
 			(name) => prefix + name + '.ts'
 		),
