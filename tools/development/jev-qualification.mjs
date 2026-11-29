@@ -24,11 +24,9 @@ export const plan = Object.freeze({
 	redirects: 0,
 	approvalWindowMs: 300_000
 });
-export const planDigest = hash(JSON.stringify(plan));
-export const disclosureInput = 'APPROVE ' + planDigest;
-export const dispatchInput = 'AUTHORIZE LIVE ' + planDigest;
 const attemptsFile = 'attempt.json';
 const receiptFile = 'receipt.json';
+const ledgerName = '.flihub-jev-qualification-adm-6e5-v1';
 const choices = Object.keys(JSON.parse(body).questions.assessment.criteria);
 
 function syncDirectory(path) {
@@ -115,7 +113,7 @@ function acceptance(bytes, metadata) {
 	};
 }
 
-function sendOnce(key, transport, signal) {
+function sendOnce({ body, plan, acceptance }, key, transport, signal) {
 	return new Promise((resolve) => {
 		let outbound;
 		let inbound;
@@ -155,7 +153,9 @@ function sendOnce(key, transport, signal) {
 					const requestId = response.headers['x-request-id'];
 					metadata = {
 						httpStatus: response.statusCode,
-						...(typeof requestId === 'string' && requestId.length <= 256 && requestId.length > 0
+						...(typeof requestId === 'string' &&
+						requestId.length <= 256 &&
+						requestId.trim().length > 0
 							? { requestIdSha256: hash(requestId) }
 							: {})
 					};
@@ -182,70 +182,90 @@ function sendOnce(key, transport, signal) {
 	});
 }
 
-export async function runQualification({
-	directory,
-	disclosure,
-	authorization,
-	reviewedAt,
-	getKey,
-	signal,
-	transport = httpsRequest,
-	now = Date.now
-}) {
-	const timestamp = now();
-	if (
-		disclosure !== disclosureInput ||
-		authorization !== dispatchInput ||
-		!Number.isSafeInteger(reviewedAt) ||
-		!Number.isSafeInteger(timestamp) ||
-		timestamp < reviewedAt ||
-		timestamp - reviewedAt >= plan.approvalWindowMs ||
-		signal?.aborted
-	)
-		return { outcome: 'not-authorized' };
+function createOneShot({ body, plan, acceptance }) {
+	const planDigest = hash(JSON.stringify(plan));
+	const disclosureInput = 'APPROVE ' + planDigest;
+	const dispatchInput = 'AUTHORIZE LIVE ' + planDigest;
 
-	validateDirectory(directory, true);
-	if (consumed(directory)) return { outcome: 'attempt-consumed' };
-	const key = getKey();
-	if (typeof key !== 'string' || key.length > 4096 || !/^[\x21-\x7e]+$/u.test(key))
-		return { outcome: 'credential-unavailable' };
-	const attempt = {
-		state: 'attempt-reserved',
-		planDigest,
-		bodySha256: plan.bodySha256,
-		model: plan.model,
-		operatorUid: process.getuid(),
-		disclosureApproved: true,
-		dispatchAuthorized: true,
-		reviewStartedAt: new Date(reviewedAt).toISOString(),
-		reservedAt: new Date(timestamp).toISOString()
-	};
-	try {
-		createDurable(join(directory, attemptsFile), attempt);
-	} catch (error) {
-		if (error.code === 'EEXIST') return { outcome: 'attempt-consumed' };
-		throw error;
+	async function run({
+		directory,
+		disclosure,
+		authorization,
+		reviewedAt,
+		getKey,
+		signal,
+		transport = httpsRequest,
+		now = Date.now
+	}) {
+		const timestamp = now();
+		if (
+			disclosure !== disclosureInput ||
+			authorization !== dispatchInput ||
+			!Number.isSafeInteger(reviewedAt) ||
+			!Number.isSafeInteger(timestamp) ||
+			timestamp < reviewedAt ||
+			timestamp - reviewedAt >= plan.approvalWindowMs ||
+			signal?.aborted
+		)
+			return { outcome: 'not-authorized' };
+
+		validateDirectory(directory, true);
+		if (consumed(directory)) return { outcome: 'attempt-consumed' };
+		const key = getKey();
+		if (typeof key !== 'string' || key.length > 4096 || !/^[\x21-\x7e]+$/u.test(key))
+			return { outcome: 'credential-unavailable' };
+		const attempt = {
+			state: 'attempt-reserved',
+			planDigest,
+			bodySha256: plan.bodySha256,
+			model: plan.model,
+			operatorUid: process.getuid(),
+			disclosureApproved: true,
+			dispatchAuthorized: true,
+			reviewStartedAt: new Date(reviewedAt).toISOString(),
+			reservedAt: new Date(timestamp).toISOString()
+		};
+		try {
+			createDurable(join(directory, attemptsFile), attempt);
+		} catch (error) {
+			if (error.code === 'EEXIST') return { outcome: 'attempt-consumed' };
+			throw error;
+		}
+
+		const started = performance.now();
+		const sendTime = now();
+		const result =
+			!Number.isSafeInteger(sendTime) ||
+			sendTime < timestamp ||
+			sendTime - reviewedAt >= plan.approvalWindowMs
+				? { outcome: 'not-sent', reason: 'approval-expired-after-reservation' }
+				: await sendOnce({ body, plan, acceptance }, key, transport, signal);
+		const receipt = {
+			...result,
+			planDigest,
+			bodySha256: plan.bodySha256,
+			model: plan.model,
+			elapsedMs: Math.round(performance.now() - started),
+			billing: 'unreconciled'
+		};
+		createDurable(join(directory, receiptFile), receipt);
+		return receipt;
 	}
 
-	const started = performance.now();
-	const sendTime = now();
-	const result =
-		!Number.isSafeInteger(sendTime) ||
-		sendTime < timestamp ||
-		sendTime - reviewedAt >= plan.approvalWindowMs
-			? { outcome: 'not-sent', reason: 'approval-expired-after-reservation' }
-			: await sendOnce(key, transport, signal);
-	const receipt = {
-		...result,
-		planDigest,
-		bodySha256: plan.bodySha256,
-		model: plan.model,
-		elapsedMs: Math.round(performance.now() - started),
-		billing: 'unreconciled'
-	};
-	createDurable(join(directory, receiptFile), receipt);
-	return receipt;
+	return { planDigest, disclosureInput, dispatchInput, run };
 }
+
+export { createOneShot };
+export const {
+	planDigest,
+	disclosureInput,
+	dispatchInput,
+	run: runQualification
+} = createOneShot({
+	body,
+	plan,
+	acceptance
+});
 
 function inspect(directory) {
 	if (!lstatSync(directory, { throwIfNoEntry: false })) return { outcome: 'no-attempt' };
@@ -267,22 +287,33 @@ function inspect(directory) {
 	}
 }
 
-async function main() {
-	const directory = join(userInfo().homedir, '.flihub-jev-qualification-adm-6e5-v1');
+export async function reviewOneShot({
+	body,
+	plan,
+	planDigest,
+	disclosureInput,
+	dispatchInput,
+	run,
+	ledger,
+	command,
+	present,
+	passed,
+	fallback
+}) {
+	const directory = join(userInfo().homedir, ledger);
 	const args = process.argv.slice(2);
 	if (args.length === 1 && args[0] === 'status') {
-		console.log(JSON.stringify(inspect(directory), null, 2));
+		console.log(JSON.stringify(present(inspect(directory)), null, 2));
 		return;
 	}
 	if (args.length !== 1 || args[0] !== 'review' || !process.stdin.isTTY) {
-		console.error(
-			'Usage in an interactive terminal: node tools/development/jev-qualification.mjs review | status'
-		);
+		console.error('Usage in an interactive terminal: node ' + command + ' review | status');
 		process.exitCode = 2;
 		return;
 	}
 	if (inspect(directory).outcome !== 'no-attempt') {
 		console.log('Attempt already consumed. Use status and reconcile before any further action.');
+		fallback?.();
 		process.exitCode = 1;
 		return;
 	}
@@ -303,11 +334,15 @@ async function main() {
 		console.log(disclosureInput);
 		const reviewedAt = Date.now();
 		const disclosure = await io.question('Disclosure> ', { signal: abort.signal });
-		if (disclosure !== disclosureInput) return console.log('Disclosure cancelled or rejected.');
+		if (disclosure !== disclosureInput) {
+			console.log('Disclosure cancelled or rejected.');
+			fallback?.();
+			return;
+		}
 		console.log('One paid live attempt at normal account pricing. Empty Enter cancels.');
 		console.log(dispatchInput);
 		const authorization = await io.question('Live dispatch> ', { signal: abort.signal });
-		const receipt = await runQualification({
+		const receipt = await run({
 			directory,
 			disclosure,
 			authorization,
@@ -315,11 +350,12 @@ async function main() {
 			signal: abort.signal,
 			getKey: () => process.env.TYPESAFE_API_KEY
 		});
-		console.log(JSON.stringify(receipt, null, 2));
-		if (receipt.outcome !== 'usage-reported' || !receipt.fixtureMatched) process.exitCode = 1;
+		console.log(JSON.stringify(present(receipt), null, 2));
+		if (!passed(receipt)) process.exitCode = 1;
 	} catch (error) {
 		if (error.name !== 'AbortError') throw error;
 		console.log('Interrupted. Use status and reconcile before any further action.');
+		fallback?.();
 	} finally {
 		io.close();
 		process.off('SIGINT', interrupt);
@@ -329,7 +365,18 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	try {
-		await main();
+		await reviewOneShot({
+			body,
+			plan,
+			planDigest,
+			disclosureInput,
+			dispatchInput,
+			run: runQualification,
+			ledger: ledgerName,
+			command: 'tools/development/jev-qualification.mjs',
+			present: (result) => result,
+			passed: (receipt) => receipt.outcome === 'usage-reported' && receipt.fixtureMatched
+		});
 	} catch {
 		console.error(
 			'Qualification unavailable. Use status to inspect the attempt before any further action.'
