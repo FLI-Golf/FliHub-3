@@ -41,3 +41,9 @@
 - Preserve optional embedded intelligence, deterministic configuration and manual fallback in future platform capabilities.
 - Do not activate unsupported activities or implement deferred initiatives without applicable authorization.
 - Individual development roadmaps and existing acceptance gates remain authoritative.
+
+## Development completion reports
+
+- For each owner-assigned implementation checkpoint or explicit evidence handoff, save a new local report and finalize it before requesting review. Include incomplete work and blockers when ending a checkpoint early. Follow [Deterministic Development Reporting](docs/DEVELOPMENT-REPORTING.md).
+- Run `npm run dev:report:finalize -- <basename> --open` and report generation, validation, integrity recording and observed editor outcome separately. Provide the exact path, SHA-256 and printed Codespace Bash fallback. Keep finalized and historical reports intact, and keep raw reports and confidential evidence off GitHub.
+- Record implementation completion and independent verification separately from formal owner acceptance. Advance an acceptance gate only after the owner explicitly accepts the reviewed checkpoint. Integrated reporting enforcement belongs to ADM-6F.

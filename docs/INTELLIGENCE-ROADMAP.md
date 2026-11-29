@@ -89,6 +89,9 @@ not authorize reconciliation of its code or funding implementation.
 - ADM-6E.2: Separately authorized live dispatch authorization and mandatory dispatch-time freshness recheck.
 - ADM-6E.3: Metering and reservations.
 - ADM-6E.4: Integrated offline verification and independent safety review.
+  - ADM-6E.4A: [Deterministic development reporting](DEVELOPMENT-REPORTING.md). Local reporting implementation requires owner evidence review and formal acceptance before ADM-6E.4B.
+  - ADM-6E.4B: Terminal usability, including clearly distinguished disclosure and authorization, copyable commands and readable digest and cancellation information.
+  - ADM-6E.4C: Independent interactive cancellation qualification, including applicable expiry, interruption, reconciliation and manual fallback checks.
 - ADM-6E.5: Separately authorized controlled live qualification.
 
 ADM-6E.1 preserves the offline fallback and accepted ADM-6D contracts. Automated

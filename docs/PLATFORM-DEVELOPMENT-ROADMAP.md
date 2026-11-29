@@ -71,11 +71,14 @@ The [Intelligence Roadmap](INTELLIGENCE-ROADMAP.md) records main CI for that mer
 The protected workspace remains offline, synthetic-only, and development-restricted.
 
 GitHub Development Management and ADM-6C are accepted at their respective
-feature checkpoints. ADM-6D implementation, independent verification and owner
-acceptance cover the offline simulation checkpoint. ADM-6E is next for separate
-live advisory qualification authorization. ADM-6F integrated advisory acceptance,
-automated engineering qualification, and the semantic UI pilot follow under
-their respective gates. See the [Intelligence Roadmap](INTELLIGENCE-ROADMAP.md).
+feature checkpoints. ADM-6D covers the accepted offline simulation, and
+ADM-6E.1 through ADM-6E.3 cover the accepted context, dispatch authorization
+and reservation checkpoints. ADM-6E.4 begins with deterministic reporting
+(ADM-6E.4A), followed after owner review by terminal usability and cancellation
+qualification in their respective scopes. Controlled live qualification
+(ADM-6E.5), integrated acceptance (ADM-6F), automated engineering and the
+semantic UI pilot retain their respective gates. See the
+[Intelligence Roadmap](INTELLIGENCE-ROADMAP.md).
 
 ## Platform branding initiative
 

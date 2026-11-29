@@ -156,6 +156,8 @@ Keep human OAuth credentials out of automated worker environments and all eviden
 
 Record provenance, exact commit and branch, scope, command results, limitations, independent verification, and human acceptance. Temporary sanitized operational evidence can live under `/workspaces/flihub-reports/`. That location is expected to survive normal Codespace shutdowns and is unsuitable for permanent archival storage. Put durable sanitized decisions and completion summaries in the appropriate repository documentation and authorized GitHub records.
 
+Use the [development reporting workflow](DEVELOPMENT-REPORTING.md) for local completion reports and integrity records. Record the owner's formal acceptance as a separate decision for the exact checkpoint. Keep raw reports and confidential evidence local.
+
 The project is intentionally public. Exclude tokens, private personal information, protected application data, sensitive operational details, unapproved provider request or response contents, and private development evidence. Keep raw API responses and private receipts out of commits and public issues. Preserve ADM-6C exact outbound disclosure review and approval, including approval bound to the exact request, expiry, and one-use enforcement. [Intelligence Roadmap](INTELLIGENCE-ROADMAP.md)
 
 ## November 28, 2026 reconciliation checkpoint

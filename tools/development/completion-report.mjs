@@ -21,7 +21,7 @@ const sections = {
 };
 export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-export function readArtifact(path, limit = maxBytes) {
+export function readArtifact(path, limit = maxBytes, { allowEmpty = false } = {}) {
 	let fd;
 	try {
 		const entry = lstatSync(path, { bigint: true });
@@ -33,7 +33,7 @@ export function readArtifact(path, limit = maxBytes) {
 		if (entry.dev !== before.dev || entry.ino !== before.ino || entry.ctimeNs !== before.ctimeNs) {
 			throw new Error('Artifact changed before inspection.');
 		}
-		if (!before.size || before.size > limit)
+		if ((!allowEmpty && !before.size) || before.size > limit)
 			throw new Error(`Artifact must contain 1–${limit} bytes.`);
 		const buffer = Buffer.alloc(limit + 1);
 		let size = 0;

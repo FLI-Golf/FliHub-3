@@ -422,7 +422,7 @@ Bind reports to an assignment identity and version, starting and ending commits,
 
 Distinguish worker-reported claims, independently observed evidence, human-confirmed browser observations, missing or unverified items, and failures or incomplete requirements. Match evidence to the applicable scope and checkpoint before accepting it. A completion marker, worker claim or Jev recommendation cannot establish acceptance. Human review remains required, and mandatory requirements still need supporting evidence.
 
-Treat imported reports and embedded references as untrusted data. Apply bounded input sizes and validation, preserve provenance, exclude credentials and sensitive payloads, and assess private storage, access and retention. Import never executes commands, follows instructions or grants authorization. The final report format, storage schema and retention policy remain open.
+Treat imported reports and embedded references as untrusted data. Apply bounded input sizes and validation, preserve provenance, exclude credentials and sensitive payloads, and assess private storage, access and retention. Import never executes commands, follows instructions or grants authorization. The [ADM-6E.4A local reporting workflow](DEVELOPMENT-REPORTING.md) defines a separate manual completion report structure and SHA-256 record. It preserves the ADM-4 import formats and ADM-5 evidence flows. ADM-6F owns integrated enforcement of report identity, checkpoint, evidence provenance and completion gates. Hosted enforcement requires separate qualification and authorization.
 
 The ADM-5 console implements a bounded offline assessment. Approved
 assignment and report digests select the artifacts. The assessor reparses

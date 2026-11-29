@@ -34,7 +34,11 @@
 		"jev:app:experiment": "node tools/application/experiment.ts",
 		"jev:app:operate": "node tools/application/operation-console.mjs",
 		"dev:restart": "node tools/development/services.mjs restart",
-		"dev:verify": "node tools/development/services.mjs verify"
+		"dev:verify": "node tools/development/services.mjs verify",
+		"dev:report:finalize": "node tools/development/report-cli.mjs finalize",
+		"dev:report:latest": "node tools/development/report-cli.mjs latest",
+		"dev:report:list": "node tools/development/report-cli.mjs list",
+		"dev:report:verify": "node tools/development/report-cli.mjs verify"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
