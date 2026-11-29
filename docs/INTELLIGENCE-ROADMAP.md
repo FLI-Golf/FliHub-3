@@ -94,6 +94,15 @@ not authorize reconciliation of its code or funding implementation.
   - ADM-6E.4C: Independent interactive cancellation qualification, including applicable expiry, interruption, reconciliation and manual fallback checks.
 - ADM-6E.5: Separately authorized controlled live qualification.
 
+**ADM-6E.5 trial billing decision.** The owner replaced the proposed
+USD $0.002752512 hard cap for this single synthetic qualification with one
+durable attempt at normal TypeSafe account pricing. The attempt is reserved
+before sending and remains consumed on uncertain outcomes. The local limit
+applies to the approved operator host and its persistent trial ledger.
+This decision applies only to this exact trial. General billing controls,
+account and terms review, usage and billing reconciliation, independent safety
+review, and separate exact disclosure and dispatch approvals still apply.
+
 ADM-6E.1 preserves the offline fallback and accepted ADM-6D contracts. Automated
 engineering and production activation retain their separate gates.
 [Assignment #95](https://github.com/FLI-Golf/FliHub-3/issues/95)

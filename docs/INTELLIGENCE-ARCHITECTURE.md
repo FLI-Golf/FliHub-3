@@ -424,6 +424,30 @@ qualification, egress verification, real price/billing semantics, durable
 external reconciliation and controlled provider use. No provider transport is
 reachable from this demo.
 
+#### One-shot synthetic live qualification
+
+The ADM-6E.5 trial uses the exact synthetic preflight body and the pinned
+TypeSafe System One endpoint. The owner's trial-specific spend boundary is
+one attempt at normal account pricing. The proposed USD $0.002752512 cap is
+retired for this trial. General billing and reconciliation controls remain.
+
+Use `node tools/development/jev-qualification.mjs review` from the approved
+operator's interactive Codespace. The command displays the exact body and
+two distinct approval lines. Empty Enter cancels either prompt. Both inputs
+must match the displayed plan digest within five minutes. Use
+`node tools/development/jev-qualification.mjs status` to inspect the private
+trial ledger without a credential or provider request.
+
+The trial uses one trusted operator home and a fixed private ledger. The
+exclusive attempt marker is synced before transport can start. Preserve that
+ledger across runs and restarts. Other homes, hosts, restoration from an older
+snapshot, and deliberate ledger tampering are outside the guarantee. The network
+path uses one HTTPS POST without retries, redirects or endpoint fallback, a
+five-second deadline, and a 4 KiB response ceiling. A missing receipt leaves
+the attempt consumed. Reconcile uncertainty and any usage against provider
+evidence before recording acceptance. Keep the ledger, receipts and credentials
+private. The runner never advances a workflow or enables engineering.
+
 ### Completion report ingestion and evidence review
 
 Bind reports to an assignment identity and version, starting and ending commits, and changed-file inventory. Capture implementation summary, verification results, outstanding requirements, blockers and deviations, security checks, Git synchronization evidence and human acceptance status. Track progress and checkpoint history against the assignment and retain provenance for each evidence item.
