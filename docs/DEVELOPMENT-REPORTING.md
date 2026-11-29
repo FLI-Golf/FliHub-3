@@ -32,6 +32,12 @@ Use `--open` to attempt the Codespace `code` launcher. Exit `0` from the launche
 
 Fixture tests set `FLIHUB_REPORT_FIXTURE_ROOT` to an existing private directory created with `mkdtemp` under `/tmp/flihub-report-fixtures-*`. Run them with `node --test tests/development-report-cli.test.mjs`.
 
+## Completion reply
+
+Start with a clickable Markdown link to the exact report's absolute Codespace path. Immediately follow it with a brief summary of the outcome, verification checks, commit and formal acceptance status. State the observed editor launcher result and give one copy-ready `code -- 'absolute-path'` command for regular Codespace Bash.
+
+Keep detailed checks and limitations in the report and the recorded SHA-256 in its integrity record. Put any digest or read-only verification command after the summary so the report remains easy to find.
+
 ## Implementation completion and owner acceptance
 
 Record implementation completion against the actual checkpoint after running applicable checks. Record independent verification separately. Formal acceptance requires the owner's explicit decision for the reviewed scope and exact checkpoint. Successful finalization and editor delivery establish local artifact outcomes only. Keep integrated enforcement of assignment identity, evidence and acceptance gates in ADM-6F. Preserve all existing independent and live qualification gates.

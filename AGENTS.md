@@ -45,5 +45,6 @@
 ## Development completion reports
 
 - For each owner-assigned implementation checkpoint or explicit evidence handoff, save a new local report and finalize it before requesting review. Include incomplete work and blockers when ending a checkpoint early. Follow [Deterministic Development Reporting](docs/DEVELOPMENT-REPORTING.md).
-- Run `npm run dev:report:finalize -- <basename> --open` and report generation, validation, integrity recording and observed editor outcome separately. Provide the exact path, SHA-256 and printed Codespace Bash fallback. Keep finalized and historical reports intact, and keep raw reports and confidential evidence off GitHub.
+- Run `npm run dev:report:finalize -- <basename> --open` and record generation, validation, integrity recording and the observed editor outcome separately. Start the completion reply with a clickable Markdown link to the exact absolute Codespace report path. Follow it with the outcome, checks, commit and acceptance status, then the observed editor result and one copy-ready Codespace Bash fallback. Keep full evidence and the recorded SHA-256 available in the report workflow.
+- Keep finalized and historical reports intact, and keep raw reports and confidential evidence off GitHub.
 - Record implementation completion and independent verification separately from formal owner acceptance. Advance an acceptance gate only after the owner explicitly accepts the reviewed checkpoint. Integrated reporting enforcement belongs to ADM-6F.
