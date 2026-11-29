@@ -55,7 +55,15 @@ function fixture(t) {
 	return { root, git, start, assignment, assignmentPath, reportPath, paths };
 }
 
-async function ingest(f, { end, files = '- docs/new.md', verification = 'All tests passed.' }) {
+async function ingest(
+	f,
+	{
+		end,
+		files = '- docs/new.md',
+		verification = 'All tests passed.',
+		incomplete = 'A mandatory review is outstanding.'
+	}
+) {
 	const text = `# FliHub completion report
 Report format version: 1
 Assignment ID: ${f.assignment.id}
@@ -74,7 +82,7 @@ ${verification}
 None.
 
 ## Incomplete work
-A mandatory review is outstanding.
+${incomplete}
 `;
 	writeFileSync(f.reportPath, text);
 	const reportDigest = hash(text);
@@ -123,7 +131,7 @@ test('matches source bytes and verifies net changes deterministically without ac
 	assert.equal(finding(result, 'Worker report — incompleteWork').status, 'incomplete');
 	assert.equal(finding(result, 'Worker report — blockers').status, 'unverified');
 	assert.equal(finding(result, 'Independent verification results').status, 'missing');
-	assert.equal(result.completionAcceptance, 'not-determined');
+	assert.equal(result.completionAcceptance, 'pending');
 	assert.equal(finding(result, 'Current local Git observation').detail.liveRemote, 'unverified');
 	assert.deepEqual(
 		[f.assignmentPath, f.reportPath, record].map((path) => hash(readFileSync(path))),
@@ -216,7 +224,11 @@ test('cancel and changed context leave no assessment; exact reviews are private 
 	const directory = `/tmp/flihub-evidence-assessments-${process.getuid()}`;
 	const assessment = assessCompletionEvidence(input);
 	const observation = 'Observed the terminal fixture.';
-	const reviewValue = { decision: 'accepted-assessment', humanObservation: observation };
+	const reviewValue = {
+		decision: 'accepted-assessment',
+		humanObservation: observation,
+		completion: null
+	};
 	const fingerprint = hash(JSON.stringify({ assessment, review: reviewValue }));
 	const path = join(directory, `${input.id}-${fingerprint}.json`);
 	f.paths.push(path);
@@ -232,7 +244,7 @@ test('cancel and changed context leave no assessment; exact reviews are private 
 	const bytes = readFileSync(path);
 	const record = JSON.parse(bytes);
 	assert.equal(record.recordVersion, 1);
-	assert.equal(record.assessment.completionAcceptance, 'not-determined');
+	assert.equal(record.assessment.completionAcceptance, 'pending');
 	assert.deepEqual(record.review, reviewValue);
 	assert.equal(lstatSync(directory).mode & 0o777, 0o700);
 	assert.equal(lstatSync(path).mode & 0o777, 0o600);
@@ -240,6 +252,58 @@ test('cancel and changed context leave no assessment; exact reviews are private 
 		(await review(input, observation, true)).includes('This assessment review already exists.')
 	);
 	assert.deepEqual(readFileSync(path), bytes);
+});
+
+test('completion needs independent passing evidence and exact owner acceptance', async (t) => {
+	const f = fixture(t);
+	const end = commitChange(f);
+	const { input } = await ingest(f, { end, incomplete: 'None.' });
+	for (const [evidence, owner, expected] of [
+		[false, true, 'pending'],
+		[true, false, 'pending'],
+		[true, 'different-checkpoint', 'pending'],
+		[true, true, 'complete']
+	]) {
+		const answers = [input.id, input.assignmentDigest, input.reportDigest, ''];
+		let record;
+		let requestedOwner = false;
+		await runEvidenceAssessment({
+			repository: f.root,
+			signal: signal(),
+			question: async (prompt) => {
+				if (answers.length) return answers.shift();
+				if (prompt.startsWith('Independently observed')) {
+					// Different references keep each recorded review independently addressable.
+					return evidence
+						? `Fixture regression passed all requirements. Evidence: fixture-${owner}.`
+						: '';
+				}
+				if (prompt.startsWith('Reference for')) {
+					requestedOwner = true;
+					return owner ? 'Fixture owner decision' : '';
+				}
+				if (prompt.startsWith('Exact ending checkpoint')) {
+					return owner === 'different-checkpoint' ? f.start : end;
+				}
+				return /^Enter ((?:verify|complete|accept) (?:[a-f0-9]{40} )?[a-f0-9]{64}) /u.exec(
+					prompt
+				)[1];
+			},
+			print: (message) => {
+				const path = message.split('Saved human review: ')[1];
+				if (!path) return;
+				f.paths.push(path);
+				record = JSON.parse(readFileSync(path));
+			}
+		});
+		assert.equal(requestedOwner, evidence);
+		assert.equal(record.assessment.completionAcceptance, expected);
+		assert.equal(record.review.completion?.evidence.checkpoint, evidence ? end : undefined);
+		assert.equal(
+			record.review.completion?.ownerAcceptance?.checkpoint,
+			expected === 'complete' ? end : undefined
+		);
+	}
 });
 
 test('leaves reported commands and links inert and cannot substitute assertions for facts', async (t) => {

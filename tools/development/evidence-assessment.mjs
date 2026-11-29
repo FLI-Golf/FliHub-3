@@ -15,7 +15,7 @@ import { publishPrivateArtifact, requirePrivateDirectory } from './private-artif
 
 const digest = /^[a-f0-9]{64}$/u;
 const recordLimit = 256 * 1024;
-const assessmentVersion = 1;
+const assessmentVersion = 2;
 const assessmentLimit = 512 * 1024;
 
 function bindReport(id, reportDigest, assignmentDigest) {
@@ -191,7 +191,7 @@ function assessCheckpoints(root, report, paths, add) {
 	} else {
 		add('verified', 'Reported file inventory', 'The inventory matches the net Git diff.');
 	}
-	return actual;
+	return !outside.length && reported !== null && isDeepStrictEqual(reported, actual);
 }
 
 export function assessCompletionEvidence({ repository, id, reportDigest, assignmentDigest }) {
@@ -216,7 +216,7 @@ export function assessCompletionEvidence({ repository, id, reportDigest, assignm
 		'The supplied digests, source files and retained import record agree.'
 	);
 	add('verified', 'Current local Git observation', context);
-	assessCheckpoints(local.root, source.report, scope.paths, add);
+	const checkpointsVerified = assessCheckpoints(local.root, source.report, scope.paths, add);
 	for (const [field, value] of Object.entries(source.report.outcomes)) {
 		if (field === 'changedFiles') continue;
 		const status = !value
@@ -229,7 +229,7 @@ export function assessCompletionEvidence({ repository, id, reportDigest, assignm
 	add(
 		'missing',
 		'Independent verification results',
-		'No trusted execution evidence is admitted by this offline review.'
+		'Record results observed independently of the worker report.'
 	);
 	add('unverified', 'Acceptance requirements', scope.acceptance);
 	add('unverified', 'Required verification', scope.verification);
@@ -246,7 +246,67 @@ export function assessCompletionEvidence({ repository, id, reportDigest, assignm
 		ingestion,
 		scope,
 		findings,
-		completionAcceptance: 'not-determined'
+		readyForCompletionReview:
+			checkpointsVerified === true && !findings.some(({ status }) => status === 'incomplete'),
+		completionAcceptance: 'pending'
+	};
+}
+
+async function reviewLine(question, prompt) {
+	const value = (await question(prompt)).trim();
+	if (Buffer.byteLength(value) > 512 || /[\p{C}\p{Zl}\p{Zp}]/u.test(value)) {
+		throw new Error('Review entries require one printable line of at most 512 bytes.');
+	}
+	rejectSensitiveText(value);
+	return value || null;
+}
+
+async function reviewCompletion(question, print, assessment, signal) {
+	if (!assessment.readyForCompletionReview) return null;
+	const results = await reviewLine(
+		question,
+		'Independently observed passing results covering all assignment requirements, with evidence reference (Enter leaves pending): '
+	);
+	if (!results || signal.aborted) return null;
+	const checkpoint = assessment.report.endingCheckpoint;
+	const evidence = { source: 'local-reviewer-attestation', checkpoint, results };
+	const evidenceDigest = hash(JSON.stringify({ assessment, evidence }));
+	print(JSON.stringify({ evidence, evidenceDigest }, null, 2));
+	const verified = (
+		await question(
+			`Enter verify ${evidenceDigest} to attest independent verification of every listed requirement (Enter leaves pending): `
+		)
+	).trim();
+	if (verified !== `verify ${evidenceDigest}` || signal.aborted) return null;
+	const reference = await reviewLine(
+		question,
+		'Reference for the explicit owner acceptance of this assignment and ending checkpoint (Enter leaves pending): '
+	);
+	if (!reference || signal.aborted) return { evidence, evidenceDigest, ownerAcceptance: null };
+	const acceptedCheckpoint = (
+		await question('Exact ending checkpoint named in the owner decision (Enter leaves pending): ')
+	).trim();
+	if (acceptedCheckpoint !== checkpoint || signal.aborted) {
+		return { evidence, evidenceDigest, ownerAcceptance: null };
+	}
+	const acceptance = {
+		source: 'operator-recorded-owner-decision',
+		checkpoint: acceptedCheckpoint,
+		reference
+	};
+	const acceptanceDigest = hash(JSON.stringify({ evidenceDigest, acceptance }));
+	const confirmation = (
+		await question(
+			`Enter complete ${checkpoint} ${acceptanceDigest} only if the owner explicitly accepted this exact checkpoint and scope (Enter leaves pending): `
+		)
+	).trim();
+	return {
+		evidence,
+		evidenceDigest,
+		ownerAcceptance:
+			confirmation === `complete ${checkpoint} ${acceptanceDigest}`
+				? { ...acceptance, acceptanceDigest }
+				: null
 	};
 }
 
@@ -289,16 +349,24 @@ export async function runEvidenceAssessment({ question, print, repository, signa
 		const assessment = assessCompletionEvidence(reference);
 		print('Independent local observations and separately labeled worker claims');
 		print(JSON.stringify(assessment, null, 2));
-		const observation = (
-			await question('Optional human observation, without private data (Enter omits): ')
-		).trim();
+		const observation = await reviewLine(
+			question,
+			'Optional human observation, without private data (Enter omits): '
+		);
 		if (signal.aborted) return;
-		if (Buffer.byteLength(observation) > 512 || /[\p{C}\p{Zl}\p{Zp}]/u.test(observation)) {
-			throw new Error('Human observations require one printable line of at most 512 bytes.');
-		}
-		rejectSensitiveText(observation);
-		const reviewed = { decision: 'accepted-assessment', humanObservation: observation || null };
-		const fingerprint = hash(JSON.stringify({ assessment, review: reviewed }));
+		const completion = await reviewCompletion(question, print, assessment, signal);
+		if (signal.aborted) return;
+		const reviewed = { decision: 'accepted-assessment', humanObservation: observation, completion };
+		const reviewedAssessment = {
+			...assessment,
+			findings: assessment.findings.map((finding) =>
+				completion && finding.subject === 'Independent verification results'
+					? { ...finding, status: 'attested', detail: completion.evidence }
+					: finding
+			),
+			completionAcceptance: completion?.ownerAcceptance ? 'complete' : 'pending'
+		};
+		const fingerprint = hash(JSON.stringify({ assessment: reviewedAssessment, review: reviewed }));
 		const response = (
 			await question(
 				`Enter accept ${fingerprint} to acknowledge this exact assessment, or Enter to cancel: `
@@ -308,7 +376,8 @@ export async function runEvidenceAssessment({ question, print, repository, signa
 		const current = assessCompletionEvidence(reference);
 		if (!isDeepStrictEqual(current, assessment))
 			throw new Error('Assessment inputs changed. Review again before recording.');
-		print(`Saved human review: ${saveAssessment(current, reviewed, fingerprint)}`);
+		print(`Saved human review: ${saveAssessment(reviewedAssessment, reviewed, fingerprint)}`);
+		print(`Completion: ${reviewedAssessment.completionAcceptance}`);
 	} catch (error) {
 		if (!signal.aborted)
 			print(error.code ? 'Could not safely assess or store the evidence.' : error.message);
