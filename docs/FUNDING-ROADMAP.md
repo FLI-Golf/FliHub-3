@@ -167,7 +167,10 @@ All funding types must preserve their distinct financial meanings.
 
 ### Phase 2A — Direct donations and pledges
 
-**Status:** Next implementation milestone.
+**Status:** Backend foundation approved for review in draft PR #52 under the
+[CE-ADR-002 exception](CHARITY-EVENT-ROADMAP.md#ce-adr-002-funding-development-sequence).
+Donations & Pledges remains planned. Management workflows and activation remain
+deferred.
 
 **Goal:** Deliver the smallest functional donation and pledge workflow, including partial payments.
 
@@ -399,14 +402,12 @@ These decisions should be resolved as the relevant development slice begins rath
 
 ## Immediate next action
 
-**Begin Phase 2A — Direct donations and pledges.**
+Review the backend foundation in draft PR #52 against current main under
+CE-ADR-002. Verify the funding migrations on disposable data and preserve
+existing sponsorship records. Merge and deployment require separate
+authorization.
 
-First inspect the current funding implementation and PocketBase patterns. Then implement and verify the smallest workflow that supports:
-
-1. A direct donation.
-2. A pledge commitment.
-3. A partial payment against the pledge.
-4. An accurate remaining pledge balance.
-5. Preservation of existing sponsorship functionality.
-
-After the first verified implementation commit, open the draft Phase 2 pull request and continue development through incremental pushes.
+The remaining Phase 2A work depends on functional charity organization
+and event workflows. Donations & Pledges stays planned until its
+management workflows and permissions have been verified and activation
+has been authorized.
