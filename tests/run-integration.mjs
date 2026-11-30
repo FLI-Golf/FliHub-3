@@ -31,7 +31,8 @@ const procs = [];
 
 function start(name, cmd, args, env = {}) {
 	const proc = spawn(cmd, args, {
-		stdio: ['ignore', 'pipe', 'pipe'],
+		// Discard routine server logs so a full stdout pipe cannot stall requests.
+		stdio: ['ignore', 'ignore', 'pipe'],
 		env: { ...process.env, ...env }
 	});
 	proc.stderr.on('data', (d) => process.stderr.write(`[${name}] ${d}`));
@@ -104,14 +105,19 @@ try {
 	});
 	if (!settingsRes.ok) throw new Error('failed to point SMTP at test mailpit');
 
-	// 4. Run the suite.
+	// 4. Run the suite or the integration test files named on the command line.
+	const testFiles = process.argv.slice(2);
 	const result = spawnSync(
 		'node',
-		['--test', path.join(root, 'tests', 'integration', '*.test.mjs')],
+		[
+			'--test',
+			...(testFiles.length ? testFiles : [path.join(root, 'tests', 'integration', '*.test.mjs')])
+		],
 		{
 			stdio: 'inherit',
 			env: {
 				...process.env,
+				FLIHUB_TEST_PB_DATA_DIR: tmp,
 				FLIHUB_TEST_PB_URL: `http://127.0.0.1:${PB_PORT}`,
 				FLIHUB_TEST_MAILPIT_URL: `http://127.0.0.1:${MAILPIT_API_PORT}`,
 				FLIHUB_TEST_SUPERUSER_EMAIL: SUPERUSER_EMAIL,
