@@ -800,6 +800,11 @@ test('CE-3B lifecycle: charity participants can archive and restore without publ
 
 	assert.equal(athlete.status, 'archived');
 	assert.equal(athlete.publicPublished, false);
+	assert.deepEqual(
+		await companionFor(owner, created.id),
+		originalPrivate,
+		'Archiving preserves the linked private contact record'
+	);
 
 	await lifecycle(owner, org.id, created.id, 'restore');
 
@@ -809,5 +814,9 @@ test('CE-3B lifecycle: charity participants can archive and restore without publ
 	assert.equal(athlete.publicPublished, false);
 	assert.equal(athlete.organization, org.id);
 
+	assert.deepEqual(await companionFor(owner, created.id), originalPrivate);
+
+	await assert.rejects(owner.collection('athletes').delete(created.id), denied);
+	assert.deepEqual(await owner.collection('athletes').getOne(created.id), athlete);
 	assert.deepEqual(await companionFor(owner, created.id), originalPrivate);
 });
