@@ -1355,8 +1355,7 @@ persistent charity demonstration changes.
 
 ### CE-3D completion
 
-The owner accepted the consolidated manual CE-3D checkpoint on November 30,
-2026. Verification covered committed charity CSV imports, duplicate
+The owner accepted the consolidated manual CE-3D checkpoint on November 30, 2026. Verification covered committed charity CSV imports, duplicate
 acknowledgment, stale review rejection, atomic failure, and participant
 lifecycle operations.
 
