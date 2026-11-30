@@ -206,11 +206,10 @@ Acceptance criteria:
 
 ### Phase CE-6: Resume Funding Phase 2A
 
-Status: Deferred
+Status: Backend foundation approved as a limited exception in draft PR #52.
+The rest of Funding Phase 2A remains deferred.
 
-Dependency: Functional charity organization and event workflows.
-
-Related draft PR: #52.
+Dependency for the remaining work: Functional charity organization and event workflows.
 
 - [ ] Review and update the funding branch against main.
 - [ ] Verify authenticated PocketBase request hooks.
@@ -370,8 +369,16 @@ infrastructure should be reused wherever practical.
 
 ### CE-ADR-002: Funding Development Sequence
 
-Decision: Pause Funding Phase 2A in draft PR #52 until
-charity organization workflows are functional.
+Original decision: Pause Funding Phase 2A until charity organization
+workflows are functional.
+
+Owner-approved exception (2026-11-30): PR #52 may proceed through review
+for a backend-only merge of the Donations & Pledges foundation. The
+exception covers schema migrations, request authorization and validation,
+integrity guards, the planned catalog entry, and supporting tests and
+documentation. Donations & Pledges remains planned. Management workflows
+and capability activation remain deferred. CE-3E retains its controlled
+activation gate. Merge and deployment require separate authorization.
 
 Reason: Fundraising functionality should be designed around
 a realistic charity-event workflow.
@@ -1166,7 +1173,8 @@ during CE-3D. Controlled activation remains gated by CE-3E.
   schema.
 - Use disposable databases for automated and destructive tests.
 
-Funding Phase 2A remains deferred in draft PR #52.
+PR #52 is eligible for backend-only review under CE-ADR-002. The remaining
+Funding Phase 2A work stays deferred.
 
 Do not expose event registration, competitive race timing,
 donations, pledges, or other unfinished workflows as available.
