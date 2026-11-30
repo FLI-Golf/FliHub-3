@@ -261,6 +261,31 @@ test('participant import: invalid later row prevents all writes', async () => {
 	assert.deepEqual(await snapshot(owner, org.id), before);
 });
 
+test('participant import: charity invalid later row preserves both collections', async () => {
+	const { owner, org } = await fixture('charity-invalid-row', true);
+
+	await operate(owner, org.id, {
+		operation: 'create',
+		identity: { firstName: 'Existing', lastName: 'Participant' },
+		contact: { email: 'existing@example.com', phone: '555-0100' }
+	});
+
+	const csv = [
+		'Emma,Wilson,Em,emma@example.com,555-0101',
+		'James,Smith,Jim,invalid-email,555-0102'
+	].join('\n');
+	const before = await snapshot(owner, org.id);
+
+	assert.equal(before.identities.length, 1);
+	assert.equal(before.companions.length, 1);
+
+	await rejected(preview(owner, org.id, csv), 'Row 2');
+	assert.deepEqual(await snapshot(owner, org.id), before, 'Invalid preview writes nothing');
+
+	await rejected(importBatch(owner, org.id, csv, { fingerprint: '0'.repeat(64) }), 'Row 2');
+	assert.deepEqual(await snapshot(owner, org.id), before, 'Invalid commit writes nothing');
+});
+
 test('participant import: rejects missing review fingerprint', async () => {
 	const { owner, org } = await fixture('missing-review');
 

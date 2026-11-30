@@ -1,6 +1,6 @@
 # FliHub Intelligence — Roadmap
 
-**Status:** AI-1 through AI-1E support a scoped synthetic workflow and manual local development console. Adoption for application development remains gated. Charity development is frozen after CE-3C.
+**Status:** AI-1 through AI-1E support a scoped synthetic workflow and manual local development console. Jev-directed application development remains gated. The owner accepted the consolidated manual CE-3D checkpoint on November 30, 2026.
 
 ## Objective
 
@@ -24,22 +24,23 @@ or any existing acceptance and authorization requirements.
 
 ## Development sequence
 
-| Phase              | Scope                                                                                                                                   | Exit gate                                                                                    |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| AI-1               | Jev adapter, server-only provider interface, disabled and mock providers, configuration, validation, timeouts, audit and usage tracking | Offline tests and CI pass; disabled mode preserves existing behavior                         |
-| AI-1A              | Jev–Codex development guardrails                                                                                                        | Scoped interception verified in an isolated Codex session. Preserve native security.         |
-| AI-1B              | Development action auditing and approval                                                                                                | Local proposal binding and consumption verified. Agree retention before ongoing operation.   |
-| AI-1C              | Jev development orchestration                                                                                                           | Accept the bounded synthetic coordinator, durable checkpoints, and isolated worker boundary  |
-| AI-1D              | Jev-driven development and verification loop                                                                                            | Verify the offline loop and approve the live synthetic run before directing application work |
-| AI-1E              | Unified manual development environment                                                                                                  | Verify service lifecycle, offline operator console and its bounded worker                    |
-| AI-1F              | Final intelligence infrastructure acceptance                                                                                            | Review worker isolation, live and offline evidence, PR, GitHub CI, and merge authorization   |
-| AI-2               | First Jev-directed application feature using synthetic CSV headers                                                                      | Functional tests pass; human review required; cost and latency recorded                      |
-| Resume CE at CE-3D | Resume charity CSV and participant lifecycle work                                                                                       | Pilot is optional and isolated; no unresolved critical risks                                 |
-| AI-3               | Participant duplicate suggestions                                                                                                       | No automatic merges; tenant isolation verified                                               |
-| AI-4               | Sponsorship package recommendations                                                                                                     | Staff review; no automatic agreements                                                        |
-| AI-5               | Expense categorization suggestions                                                                                                      | No automated approval or payment                                                             |
-| AI-6               | Organization intelligence dashboard                                                                                                     | Authorized, explainable recommendations                                                      |
-| AI-7               | Natural-language navigation                                                                                                             | Existing access controls enforced                                                            |
+| Phase | Scope                                                                                                                                   | Exit gate                                                                                    |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| AI-1  | Jev adapter, server-only provider interface, disabled and mock providers, configuration, validation, timeouts, audit and usage tracking | Offline tests and CI pass; disabled mode preserves existing behavior                         |
+| AI-1A | Jev–Codex development guardrails                                                                                                        | Scoped interception verified in an isolated Codex session. Preserve native security.         |
+| AI-1B | Development action auditing and approval                                                                                                | Local proposal binding and consumption verified. Agree retention before ongoing operation.   |
+| AI-1C | Jev development orchestration                                                                                                           | Accept the bounded synthetic coordinator, durable checkpoints, and isolated worker boundary  |
+| AI-1D | Jev-driven development and verification loop                                                                                            | Verify the offline loop and approve the live synthetic run before directing application work |
+| AI-1E | Unified manual development environment                                                                                                  | Verify service lifecycle, offline operator console and its bounded worker                    |
+| AI-1F | Final intelligence infrastructure acceptance                                                                                            | Review worker isolation, live and offline evidence, PR, GitHub CI, and merge authorization   |
+| AI-2  | First Jev-directed application feature using synthetic CSV headers                                                                      | Functional tests pass; human review required; cost and latency recorded                      |
+| AI-3  | Participant duplicate suggestions                                                                                                       | No automatic merges; tenant isolation verified                                               |
+| AI-4  | Sponsorship package recommendations                                                                                                     | Staff review; no automatic agreements                                                        |
+| AI-5  | Expense categorization suggestions                                                                                                      | No automated approval or payment                                                             |
+| AI-6  | Organization intelligence dashboard                                                                                                     | Authorized, explainable recommendations                                                      |
+| AI-7  | Natural-language navigation                                                                                                             | Existing access controls enforced                                                            |
+
+Manual CE-3D covered charity CSV import and participant lifecycle verification under the [charity roadmap](CHARITY-EVENT-ROADMAP.md). AI-1F and the AI-2 synthetic pilot retain their separate gates. Assignment 12B and authenticated runner qualification remain deferred. CE-3E controlled activation remains gated.
 
 AI-3 onward are backlog candidates, not commitments or prerequisites for charity event development.
 
@@ -56,12 +57,12 @@ AI-3 onward are backlog candidates, not commitments or prerequisites for charity
 7. Continue authenticated runner qualification under AI-1F and the existing provisioning gates.
 8. Integrate engineering orchestration after applicable authorization, isolation, verification and publication gates pass.
 
-These are proposed milestones. Existing phase identifiers and acceptance requirements remain authoritative. Milestones 6 and 7 have independent gates. Assisted Development Mode does not close AI-1F or authorize Assignment 12B, authenticated dispatch, AI-2 or charity resumption. Current application development remains JAI-5F, then JAI-5G and JAI-5H.
+These are proposed milestones. Existing phase identifiers and acceptance requirements remain authoritative. Milestones 6 and 7 have independent gates. Assisted Development Mode does not close AI-1F or authorize Assignment 12B, authenticated dispatch, or AI-2. Current application development remains JAI-5F, then JAI-5G and JAI-5H.
 
 ## Baseline and progress
 
 - `feature/intelligence-foundation` is based on merge `28594c7`. PR #54 merged. The owner's baseline evidence records passing [PR CI](https://github.com/FLI-Golf/FliHub-3/actions/runs/45531001595) and [post-merge main CI](https://github.com/FLI-Golf/FliHub-3/actions/runs/45531068690).
-- Full legacy browser regression, final charity security acceptance and roadmap closeout remain open. Existing CE-3D through CE-3H gates remain in the [charity roadmap](CHARITY-EVENT-ROADMAP.md).
+- Full legacy browser regression, final charity security acceptance and roadmap closeout remain open. Existing CE-3E through CE-3H gates remain in the [charity roadmap](CHARITY-EVENT-ROADMAP.md).
 - AI-1 has server-only providers, validation, process-local quotas and offline tests. AI-1A has a trusted Bash fixture hook and a decline-only native approval adapter. AI-1B has a private SQLite ledger and terminal human approval simulation. See [verification and coverage](INTELLIGENCE-ARCHITECTURE.md).
 - AI-1C and AI-1D have a bounded synthetic implementation, including private host-mediated fixture edits and independent verification. AI-1E adds manual service control and operator continuity. AI-2 remains pending and will be the first application feature developed through the accepted Jev-directed workflow.
 - The owner’s combined live Jev engineering workflow `580889b8-4d33-4333-9fb2-90d26cc8bb24` reached `complete` with `verified_acceptance`. It recorded 14 successful Jev decisions, six engineering operations, four actual Codex CLI invocations against a synthetic endpoint, one executable test failure, one successful correction, and passing final verification. Estimated Jev cost was USD $0.00027237 and elapsed time was 24.605 seconds.
@@ -86,7 +87,7 @@ These are proposed milestones. Existing phase identifiers and acceptance require
 - [ ] Verify useful suggestions and safe abstention; record live smoke-test latency and available usage data.
 - [ ] Suggestions require explicit user confirmation; existing import validation remains authoritative.
 - [ ] Disable provider and verify manual import still works.
-- [ ] Document implementation and verification results, fix defects, merge, and resume charity development.
+- [ ] Document implementation and verification results, fix defects, and merge with explicit authorization.
 
 ## Change control
 
@@ -102,7 +103,7 @@ Use this roadmap as the implementation scope; no additional planning phase is re
 - Review the combined workflow’s live Jev decisions and disposable engineering evidence, including the isolation preflight, negative scope tests, executable verification, and review artifact handling.
 - Verify a deployment boundary for real project context, authorized edits, source and test subprocesses, and an explicitly approved model connection. Keep arbitrary repository work unavailable until these controls are proven.
 - Confirm operator authorization, execution and spending budgets, cleanup and retention, documentation, and failure and interruption handling. Require GitHub CI on the intelligence PR and explicit approval before publication or merge.
-- Confirm existing tenant, acceptance and charity requirements before AI-2. CE-3D and the previous charity regression, security and closeout gates remain open.
+- Confirm existing tenant, acceptance and charity requirements before AI-2. The charity regression, security and closeout gates remain open.
 
 Assignment 8 adds a committed-blob context reader for a single proposed tee-time pilot and improves synthetic worker evidence diagnostics. The authenticated transport and real-project dispatch gates remain open. See the [AI-1F authenticated engineering checkpoint](INTELLIGENCE-ARCHITECTURE.md#ai-1f-authenticated-engineering-checkpoint) for the supported transport investigation and proposed operator authorization.
 
@@ -112,7 +113,7 @@ Assignment 10 adds a typed scoped proposal format, protected compiler checks in 
 
 The repository owner accepted the offline tee-time pilot in workflow `73eddca1-d210-432b-aaa7-3aef58be6026`. The walkthrough recorded the initial verification failure, one correction, independent verification and export of the verified patch. The application source remains unchanged. [Owner acceptance evidence](INTELLIGENCE-ARCHITECTURE.md#owner-acceptance-of-the-offline-tee-time-pilot)
 
-AI-1F remains open. Authenticated Codex transport, live Jev-directed engineering, provider egress enforcement, compatible usage limits, full isolated candidate build verification, GitHub CI and final acceptance remain outstanding. AI-2 and CE-3D remain deferred.
+AI-1F remains open. Authenticated Codex transport, live Jev-directed engineering, provider egress enforcement, compatible usage limits, full isolated candidate build verification, GitHub CI and final acceptance remain outstanding. AI-2 and authenticated runner qualification remain deferred.
 
 Assignment 11 recommends **PROVISION**. The installed CLI honored managed feature pins in a credential-free namespace. The current environment lacks a verified administrator-controlled deployment, complete tool routing and hosted-effect denial, and an approved subscription usage policy. Authenticated admission remains closed. The next milestone is a dedicated-runner admission test under owner-approved provisioning. See the [deployment decision](INTELLIGENCE-ARCHITECTURE.md#assignment-11-deployment-decision).
 

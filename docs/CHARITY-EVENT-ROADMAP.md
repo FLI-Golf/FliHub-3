@@ -1126,7 +1126,7 @@ reviewing the roadmap update.
 | CE-3A     | Architecture and requirements audit    | Complete |
 | CE-3B     | Data integrity and backend security    | Complete |
 | CE-3C     | Profile-specific participant interface | Complete |
-| CE-3D     | CSV imports and lifecycle operations   | Next     |
+| CE-3D     | CSV imports and lifecycle operations   | Complete |
 | CE-3E     | Controlled capability activation       | Pending  |
 | CE-3F     | Automated and regression verification  | Pending  |
 | CE-3G     | Persistent participant demonstration   | Pending  |
@@ -1136,10 +1136,14 @@ Security and functional tests must accompany implementation.
 CE-3E activation is gated by successful targeted verification;
 CE-3F provides final integrated and regression verification.
 
-Charity development is frozen after CE-3C through AI-1F acceptance and
-the AI-2 pilot. See the [intelligence roadmap](INTELLIGENCE-ROADMAP.md).
-Resume at CE-3D with charity-specific CSV import and participant lifecycle
-integration using the verified CE-3B security foundation and CE-3C interface.
+The owner authorized manual CE-3D development on November 30, 2026.
+Manual CE-3D used the verified CE-3B security foundation and CE-3C
+interface for charity-specific CSV import and participant lifecycle integration.
+AI-1F still gates automated engineering and authenticated dispatch.
+AI-2 still governs the separate Jev-directed synthetic CSV mapping pilot.
+Both tracks retain their own acceptance requirements.
+Assignment 12B and authenticated runner
+qualification remain deferred. See the [intelligence roadmap](INTELLIGENCE-ROADMAP.md).
 
 Do not activate the participant capability in persistent data
 during CE-3D. Controlled activation remains gated by CE-3E.
@@ -1349,11 +1353,15 @@ intentionally inactive until controlled activation in CE-3E.
 The existing FLI Golf organization remains outside the scope of
 persistent charity demonstration changes.
 
+### CE-3D completion
+
+The owner accepted the consolidated manual CE-3D checkpoint on November 30,
+2026. Verification covered committed charity CSV imports, duplicate
+acknowledgment, stale review rejection, atomic failure, and participant
+lifecycle operations.
+
 ### Remaining work
 
-- CE-3D: Complete charity CSV import and participant lifecycle
-  integration, including committed imports, duplicate acknowledgment,
-  stale review rejection, and atomic failure verification.
 - CE-3E: Controlled participant capability activation.
 - CE-3F: Final integrated acceptance and regression verification.
 - CE-3G: Persistent fictional charity participant demonstration.

@@ -2,7 +2,7 @@
  * CE-3C: Charity participant interface and privacy acceptance.
  *
  * Runs exclusively against the disposable E2E stack.
- * Superuser access is used only for fixture preparation.
+ * Superuser access is used for fixture preparation and persistence checks.
  * Application security assertions use ordinary user sessions.
  */
 import assert from 'node:assert/strict';
@@ -482,6 +482,16 @@ try {
 
 	assertNoPrivateMarkers(await page.content(), 'Private edit values removed from DOM after saving');
 
+	await page.route(privateUrl(org, person), (route) => route.abort('failed'), { times: 1 });
+	await participantRow('Riley Updated').getByRole('button', { name: 'Edit', exact: true }).click();
+	await dialog.getByText(/Private information could not be loaded/).waitFor();
+	expect(
+		(await dialog.getByRole('button', { name: 'Save changes' }).count()) === 0,
+		'Failed private lookup does not offer a save with blank contact fields'
+	);
+	await page.keyboard.press('Escape');
+	await dialog.waitFor({ state: 'hidden' });
+
 	console.log('Step 10: unsaved edit protection');
 
 	await participantRow('Riley Updated').getByRole('button', { name: 'Edit', exact: true }).click();
@@ -568,29 +578,155 @@ try {
 		'Charity CSV prompt omits sporting columns'
 	);
 
-	await page.getByRole('button', { name: 'Import CSV', exact: true }).click();
+	const csvEmail = 'jamie.import@example.com';
+	const csvPhone = '555-0192';
+	const submitCsvPreview = async (csv) => {
+		await page.getByRole('button', { name: 'Import CSV', exact: true }).click();
+		await dialog.getByText('Import participants from CSV', { exact: true }).waitFor();
+		await dialog.locator('textarea[name="csv"]').fill(csv);
+		await dialog.getByRole('button', { name: 'Preview CSV', exact: true }).click();
+	};
+	const openCsvPreview = async (csv = `Jamie,Import,,${csvEmail},${csvPhone}`) => {
+		await submitCsvPreview(csv);
+		await dialog.getByText('1 valid row', { exact: true }).waitFor();
+	};
+	const importRecords = () =>
+		Promise.all([
+			root.collection('athletes').getFullList({ sort: 'id' }),
+			root.collection('athlete_private').getFullList({ sort: 'id' })
+		]);
+	const recordIds = (collections) => collections.map((records) => records.map(({ id }) => id));
+	const beforeImport = recordIds(await importRecords());
 
-	await dialog.getByText('Import participants from CSV', { exact: true }).waitFor();
-
-	await dialog.locator('textarea[name="csv"]').fill('Jamie,Preview,,jamie@example.com,555-0192');
-
-	await dialog.getByRole('button', { name: 'Preview CSV', exact: true }).click();
-
-	await dialog.getByText('1 valid row', { exact: true }).waitFor();
+	await openCsvPreview();
 
 	expect(
 		await dialog.getByRole('button', { name: 'Confirm import' }).isEnabled(),
 		'Valid charity CSV preview permits confirmation'
 	);
+	assert.deepEqual(recordIds(await importRecords()), beforeImport);
+	console.log('  ✓ Preview leaves participant and private contact records unchanged');
 
 	await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 
 	await dialog.waitFor({ state: 'hidden' });
 
 	expect(
-		(await participantRow('Jamie Preview').count()) === 0,
+		(await participantRow('Jamie Import').count()) === 0,
 		'Cancel preview does not create participants'
 	);
+	assert.deepEqual(recordIds(await importRecords()), beforeImport);
+	console.log('  ✓ Cancel leaves participant and private contact records unchanged');
+
+	await openCsvPreview();
+	await dialog.getByRole('button', { name: 'Confirm import', exact: true }).click();
+	await page.getByText('Import complete', { exact: true }).waitFor();
+	await participantRow('Jamie Import').waitFor();
+
+	const afterImport = await importRecords();
+	const [participants, privateContacts] = afterImport.map((records, index) => {
+		const previousIds = new Set(beforeImport[index]);
+		assert.deepEqual(
+			records.filter(({ id }) => previousIds.has(id)).map(({ id }) => id),
+			[...previousIds]
+		);
+		return records.filter(({ id }) => !previousIds.has(id));
+	});
+	assert.equal(participants.length, 1, 'Confirm adds exactly one participant');
+	assert.equal(privateContacts.length, 1, 'Confirm adds exactly one private contact');
+	const [participant] = participants;
+	const [privateContact] = privateContacts;
+	assert.equal(participant.organization, org.id);
+	assert.equal(participant.firstName, 'Jamie');
+	assert.equal(participant.lastName, 'Import');
+	assert.equal(privateContact.organization, org.id);
+	assert.equal(privateContact.athlete, participant.id);
+	assert.equal(privateContact.email, csvEmail);
+	assert.equal(privateContact.phone, csvPhone);
+	console.log(
+		'  ✓ Confirm persists one participant and its linked private contact in the selected organization'
+	);
+
+	console.log('Step 12B: charity CSV duplicate acknowledgment');
+
+	await openCsvPreview();
+	await dialog.getByText('1 potential duplicate match', { exact: true }).waitFor();
+	await dialog.getByText('Matching fields: name, email, phone', { exact: true }).waitFor();
+	const confirmImport = dialog.getByRole('button', { name: 'Confirm import', exact: true });
+	expect(await confirmImport.isDisabled(), 'Unacknowledged charity duplicate blocks confirmation');
+
+	await dialog.getByRole('checkbox', { name: /Import as a separate participant/ }).check();
+	expect(
+		await confirmImport.isEnabled(),
+		'Explicit charity duplicate acknowledgment enables confirmation'
+	);
+
+	await confirmImport.click();
+	await dialog.waitFor({ state: 'hidden' });
+	await page.getByText('Import complete', { exact: true }).waitFor();
+	await participantRow('Jamie Import').nth(1).waitFor();
+
+	const afterDuplicate = await importRecords();
+	const [duplicateParticipants, duplicateContacts] = afterDuplicate.map((records, index) => {
+		const priorIds = new Set(afterImport[index].map(({ id }) => id));
+		assert.deepEqual(
+			records.filter(({ id }) => priorIds.has(id)),
+			afterImport[index]
+		);
+		return records.filter(({ id }) => !priorIds.has(id));
+	});
+	assert.equal(duplicateParticipants.length, 1);
+	assert.equal(duplicateContacts.length, 1);
+	const [duplicateParticipant] = duplicateParticipants;
+	const [duplicateContact] = duplicateContacts;
+	assert.equal(duplicateParticipant.organization, org.id);
+	assert.equal(duplicateContact.organization, org.id);
+	assert.equal(duplicateContact.athlete, duplicateParticipant.id);
+	assert.equal(duplicateContact.email, csvEmail);
+	assert.equal(duplicateContact.phone, csvPhone);
+	console.log(
+		'  ✓ Acknowledged duplicate saves a separate participant and contact without changing existing records'
+	);
+
+	console.log('Step 12C: stale charity CSV review');
+
+	await openCsvPreview('Casey,Fixture,,casey.stale@example.com,555-0193');
+	expect(await confirmImport.isEnabled(), 'Charity review is initially valid');
+
+	// Another write introduces a duplicate after preview while the review stays open.
+	await createParticipant(owner, org, 'Casey');
+	const beforeStaleConfirm = await importRecords();
+
+	await confirmImport.click();
+	await dialog.getByText('Preview the import again before saving.', { exact: true }).waitFor();
+	expect((await confirmImport.count()) === 0, 'Stale charity review is rejected and cleared');
+	assert.deepEqual(
+		await importRecords(),
+		beforeStaleConfirm,
+		'Stale confirmation writes neither collection'
+	);
+	console.log('  ✓ Stale confirmation leaves participant and private contact records unchanged');
+
+	await page.keyboard.press('Escape');
+	await dialog.waitFor({ state: 'hidden' });
+
+	console.log('Step 12D: invalid charity CSV batch');
+
+	await submitCsvPreview(
+		'Valid,Fixture,,valid@example.com,555-0194\nInvalid,Fixture,,bad-email,555-0195'
+	);
+	await dialog.getByText('Import needs attention', { exact: true }).waitFor();
+	await dialog.getByText(/Row 2:.*email/i).waitFor();
+	expect((await confirmImport.count()) === 0, 'Invalid later row prevents confirming the batch');
+	assert.deepEqual(
+		await importRecords(),
+		beforeStaleConfirm,
+		'Invalid preview writes neither collection'
+	);
+	console.log('  ✓ Invalid preview reports row 2 and leaves both collections unchanged');
+
+	await page.keyboard.press('Escape');
+	await dialog.waitFor({ state: 'hidden' });
 
 	console.log('Step 13: read-only participant interface');
 
