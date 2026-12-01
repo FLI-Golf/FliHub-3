@@ -207,7 +207,7 @@
 		</label>
 		<div class="sm:col-span-2">
 			{#if intent === 'create'}
-				<Button type="submit" class="bg-green-700 text-white hover:bg-green-800">
+				<Button type="submit" variant="positive">
 					<Plus class="size-4" /> Add sponsor
 				</Button>
 			{:else}

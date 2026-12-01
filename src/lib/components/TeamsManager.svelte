@@ -104,7 +104,7 @@
 								<Label for="team-name">Team name</Label>
 								<Input id="team-name" name="name" required maxlength={120} />
 							</div>
-							<Button type="submit" class="bg-green-700 text-white hover:bg-green-800">
+							<Button type="submit" variant="positive">
 								<Plus class="mr-1 size-4" /> Add team
 							</Button>
 						</form>
