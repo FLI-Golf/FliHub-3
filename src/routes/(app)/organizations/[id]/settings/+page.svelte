@@ -363,7 +363,7 @@
 
 		{#if data.canManage}
 			<div>
-				<Button type="submit">
+				<Button type="submit" variant="positive">
 					{data.organization.onboarded ? 'Save settings' : 'Complete setup'}
 				</Button>
 			</div>
