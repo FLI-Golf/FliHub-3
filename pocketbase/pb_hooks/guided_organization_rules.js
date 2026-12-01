@@ -18,7 +18,7 @@ function guidedOrganizationPlan(setup, catalog) {
 		return {
 			template: 'race-event',
 			profile: 'charity-run-walk',
-			capabilities: [],
+			capabilities: ['athletes'],
 			raceDistances: [{ key: '5k', label: '5K', distance: 5, unit: 'km' }]
 		};
 	}

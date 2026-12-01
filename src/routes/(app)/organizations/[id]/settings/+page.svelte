@@ -15,6 +15,12 @@
 	let { data, form }: PageProps = $props();
 
 	const profile = $derived(getOrganizationProfile(data.organization.profile));
+	const participantsEnabled = $derived(data.organization.capabilities.includes('athletes'));
+	const plannedWorkflows = $derived(
+		profile?.plannedWorkflows.filter(
+			(workflow) => !participantsEnabled || workflow.id !== 'participants'
+		) ?? []
+	);
 
 	const capabilityDefs = $derived(data.catalog.capabilities);
 	const templateList = $derived(data.catalog.templates);
@@ -184,7 +190,13 @@
 					</Card.Description>
 				</Card.Header>
 				<Card.Content class="flex flex-col gap-2">
-					{#each profile.plannedWorkflows as workflow (workflow.id)}
+					{#if participantsEnabled}
+						<div class="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
+							<span class="text-sm font-medium">Participants</span>
+							<span class="text-xs text-muted-foreground">Active</span>
+						</div>
+					{/if}
+					{#each plannedWorkflows as workflow (workflow.id)}
 						<div class="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
 							<span class="text-sm font-medium">{workflow.label}</span>
 							<span class="text-xs text-muted-foreground">
