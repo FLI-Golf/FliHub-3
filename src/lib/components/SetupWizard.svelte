@@ -339,9 +339,9 @@
 							default 5K distance and noncompetitive participation.
 						</p>
 						<p class="mt-2">
-							No operational capabilities are enabled yet. Participant management, events,
-							registrations, sponsorships, expenses, and fundraising will become available as their
-							implementation phases are verified.
+							Participants will be available after creation. Events, registrations, sponsorships,
+							expenses, and fundraising will become available as their implementation phases are
+							verified.
 						</p>
 						<p class="mt-2">
 							No league, season, course, competitive scoring, or fantasy league is required. This

@@ -92,7 +92,7 @@ function assertCharityConfiguration(record) {
 	assert.equal(record.template, 'race-event');
 	assert.equal(record.profile, 'charity-run-walk');
 	assert.equal(record.onboarded, true);
-	assert.deepEqual(listOf(record.capabilities), []);
+	assert.deepEqual(listOf(record.capabilities), ['athletes']);
 	assert.deepEqual(listOf(record.race_distances), defaultDistances);
 }
 
@@ -180,7 +180,15 @@ test('CE-2: owner and admin can make permitted configuration changes', async () 
 	record = await getOrg(owner, org.id);
 
 	assert.equal(record.name, 'Community Steps Charity');
+	assert.deepEqual(listOf(record.capabilities), []);
+
+	await configure(admin, org.id, { capabilities: ['athletes'] });
+	record = await getOrg(owner, org.id);
 	assertCharityConfiguration(record);
+
+	const activated = configurationSnapshot(record);
+	await configure(admin, org.id, { capabilities: ['athletes'] });
+	assert.deepEqual(configurationSnapshot(await getOrg(owner, org.id)), activated);
 });
 
 test('CE-2: owner and admin cannot bypass charity profile restrictions', async () => {
@@ -196,7 +204,7 @@ test('CE-2: owner and admin cannot bypass charity profile restrictions', async (
 		}
 
 		for (const capabilities of [
-			['athletes'],
+			['athletes', 'events'],
 			['events'],
 			['venues-courses'],
 			['sponsorships'],
@@ -437,7 +445,7 @@ test('CE-2: charity default distances remain configurable without enabling workf
 	let record = await getOrg(owner, org.id);
 
 	assert.deepEqual(listOf(record.race_distances), distances);
-	assert.deepEqual(listOf(record.capabilities), []);
+	assert.deepEqual(listOf(record.capabilities), ['athletes']);
 	assert.equal(record.profile, 'charity-run-walk');
 	assert.equal(record.template, 'race-event');
 

@@ -194,12 +194,15 @@ async function verifyCharityNavigation(page) {
 		.getByRole('link')
 		.evaluateAll((elements) => elements.map((element) => element.getAttribute('href')));
 
-	assert.equal(links.length, 2);
+	assert.equal(links.length, 3);
 	assert.ok(links.some((href) => href.endsWith('/settings')));
-	assert.ok(links.every((href) => !href.includes('/cap/')));
+	assert.deepEqual(
+		links.filter((href) => href.includes('/cap/')).map((href) => href.split('/').at(-1)),
+		['athletes']
+	);
 	assert.ok(links.every((href) => !href.endsWith('/public')));
 
-	passed('Only overview and settings navigation is available');
+	passed('Overview, Participants, and settings navigation verified');
 }
 
 async function verifyDashboard(page) {
@@ -215,7 +218,6 @@ async function verifyDashboard(page) {
 	await visibleText(page, 'Upcoming workflows');
 
 	for (const label of [
-		'Participants',
 		'Events & registrations',
 		'Routes & distances',
 		'Sponsorships',
@@ -267,7 +269,7 @@ try {
 
 	assert.ok(review.includes('default 5K distance'));
 	assert.ok(review.includes('noncompetitive participation'));
-	assert.ok(review.includes('No operational capabilities are enabled yet'));
+	assert.ok(review.includes('Participants will be available after creation'));
 
 	await screenshot(page, '01-charity-review');
 
@@ -291,7 +293,15 @@ try {
 
 	assert.equal(await page.locator('input[name="template"]').inputValue(), 'race-event');
 
-	assert.equal(await page.locator('input[name="capability"]').count(), 0);
+	const capabilityInputs = page.locator('input[name="capability"]');
+	assert.equal(await capabilityInputs.count(), 1);
+	assert.equal(await capabilityInputs.inputValue(), 'athletes');
+
+	const participantsRow = page
+		.locator('div.rounded-md.border')
+		.filter({ has: page.getByText('Participants', { exact: true }) })
+		.filter({ has: page.getByText('Active', { exact: true }) });
+	await participantsRow.waitFor({ state: 'visible' });
 
 	const labels = page.getByPlaceholder('Label (e.g. 10K)');
 	const distances = page.getByPlaceholder('Distance', {
@@ -335,7 +345,6 @@ try {
 	console.log('Step 5: disabled workflow routes');
 
 	for (const capability of [
-		'athletes',
 		'teams',
 		'leagues-seasons',
 		'venues-courses',
@@ -434,7 +443,7 @@ try {
 		passed(`Disabled capability ${capability}: informational page only`);
 	}
 
-	passed('All ten disabled capabilities hide operational workflows');
+	passed('Remaining disabled capabilities hide operational workflows');
 
 	const publicResponse = await page.goto(`${APP}${charityPath}/public`);
 

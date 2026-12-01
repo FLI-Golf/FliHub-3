@@ -21,6 +21,12 @@
 	let { data, form }: PageProps = $props();
 
 	const profile = $derived(getOrganizationProfile(data.organization.profile));
+	const participantsEnabled = $derived(data.organization.capabilities.includes('athletes'));
+	const plannedWorkflows = $derived(
+		profile?.plannedWorkflows.filter(
+			(workflow) => !participantsEnabled || workflow.id !== 'participants'
+		) ?? []
+	);
 
 	const message = $derived(form && 'message' in form ? form.message : null);
 	const invite = $derived(form && 'inviteLink' in form ? form : null);
@@ -112,7 +118,7 @@
 						verified.
 					</p>
 
-					{#each profile.plannedWorkflows as workflow, index (workflow.id)}
+					{#each plannedWorkflows as workflow, index (workflow.id)}
 						<div
 							class="flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 {index %
 								2 ===

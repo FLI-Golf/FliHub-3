@@ -211,9 +211,7 @@ routerAdd(
 						? changes.capabilities
 						: getJsonList(org, 'capabilities');
 
-				// CE-2: no charity operational capabilities are verified yet.
-				// Expand this allowlist only after the corresponding phase passes.
-				const allowedCapabilities = [];
+				const allowedCapabilities = ['athletes'];
 
 				if (
 					template !== 'race-event' ||

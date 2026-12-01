@@ -71,7 +71,7 @@ async function createOrganization(owner, label) {
 	const before = await root.collection('organizations').getOne(org.id);
 
 	assert.equal(before.profile, 'charity-run-walk');
-	assert.deepEqual(before.capabilities, []);
+	assert.deepEqual(before.capabilities, ['athletes']);
 
 	// Disposable fixture only. Persistent activation belongs to CE-3E.
 	await root.collection('organizations').update(org.id, {
