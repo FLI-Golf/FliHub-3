@@ -28,81 +28,13 @@ import type { OrgRole } from '$lib/server/auth';
 import { pbErrorMessage, pbErrorStatus, toOrganizationDTO } from '$lib/server/auth';
 import { getCapability } from '$lib/capabilities/catalog';
 import type { StandingsTable } from '$lib/public-page';
+import {
+	TOURNAMENT_DRAFT_TEMPLATE,
+	normalizeTournamentDraftRecord,
+	normalizeTournamentDraftSelection
+} from '$lib/tournament-drafts';
 
 const ID_PATTERN = /^[a-z0-9]{15}$/;
-const TOURNAMENT_DRAFT_TEMPLATE = 'disc-golf';
-
-function buildTournamentDraftSentence(selection: {
-	template: string;
-	teamCount: number;
-	athletesPerTeam: number;
-	requireBalancedTeams: boolean;
-	groupTeams: boolean;
-	includePurse: boolean;
-}) {
-	const clauses: string[] = [`Plan a ${selection.teamCount}-team tournament`];
-	if (selection.athletesPerTeam > 0) {
-		clauses.push(`with ${selection.athletesPerTeam} athletes per team`);
-	}
-	clauses.push(`for ${selection.teamCount * selection.athletesPerTeam} planned athlete slots`);
-	if (selection.groupTeams) {
-		clauses.push(`across ${Math.max(1, Math.round(selection.teamCount / 2))} groups of two teams`);
-	}
-	if (selection.requireBalancedTeams) {
-		clauses.push('with one male and one female athlete per team');
-	}
-	if (selection.includePurse) {
-		clauses.push('and include a prize purse');
-	}
-	return `${clauses.join(' ')}.`;
-}
-
-function validateTournamentDraftSelection(input: Record<string, unknown>) {
-	const template = String(input.template ?? TOURNAMENT_DRAFT_TEMPLATE);
-	if (template !== TOURNAMENT_DRAFT_TEMPLATE) {
-		throw new Error(
-			'Only the disc-golf template is currently supported for quick tournament drafts.'
-		);
-	}
-	const teamCount = Number(input.teamCount ?? 12);
-	const athletesPerTeam = Number(input.athletesPerTeam ?? 2);
-	const requireBalancedTeams = String(input.requireBalancedTeams ?? 'true') === 'true';
-	const groupTeams = String(input.groupTeams ?? 'true') === 'true';
-	const includePurse = String(input.includePurse ?? 'false') === 'true';
-	if (!Number.isInteger(teamCount) || teamCount < 1 || teamCount > 64) {
-		throw new Error('Use 1–64 teams for the quick tournament draft.');
-	}
-	if (!Number.isInteger(athletesPerTeam) || athletesPerTeam < 1 || athletesPerTeam > 12) {
-		throw new Error('Use 1–12 athletes per team for the quick tournament draft.');
-	}
-	if (requireBalancedTeams && athletesPerTeam !== 2) {
-		throw new Error(
-			'Balanced team composition is only valid for the two-athlete disc-golf template.'
-		);
-	}
-	const selection = {
-		template,
-		teamCount,
-		athletesPerTeam,
-		requireBalancedTeams,
-		groupTeams,
-		includePurse
-	};
-	const plan = {
-		template,
-		activity: 'disc-golf',
-		teamCount,
-		athletesPerTeam,
-		plannedAthleteSlots: teamCount * athletesPerTeam,
-		requireBalancedTeams,
-		groupTeams,
-		includePurse,
-		actualRegistrations: 0,
-		plannedCapacitySeparateFromRegistrations: true
-	};
-	const sentence = buildTournamentDraftSentence(selection);
-	return { selection, plan, sentence };
-}
 
 function sponsorshipSeedId(organization: string, key: string): string {
 	return createHash('sha256')
@@ -1020,6 +952,21 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		}
 	}
 
+	let tournamentDrafts: ReturnType<typeof normalizeTournamentDraftRecord>[];
+	try {
+		tournamentDrafts = (
+			await pb.collection('tournament_drafts').getFullList({
+				filter: pb.filter('organization = {:organization} && status = "draft"', {
+					organization: params.id
+				}),
+				sort: '-created,id',
+				fields: 'id,created,template,sentence,selection,plan,status'
+			})
+		).map((draft) => normalizeTournamentDraftRecord(draft));
+	} catch {
+		tournamentDrafts = [];
+	}
+
 	return {
 		organization: dto,
 		myRole,
@@ -1053,7 +1000,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		coursesData,
 		scoringData,
 		standingsData,
-		fantasyData
+		fantasyData,
+		tournamentDrafts
 	};
 };
 
@@ -2753,7 +2701,7 @@ export const actions: Actions = {
 		};
 
 		try {
-			const { selection, plan, sentence } = validateTournamentDraftSelection(input);
+			const { selection, plan, sentence } = normalizeTournamentDraftSelection(input);
 			const record = await locals.pb.collection('tournament_drafts').create({
 				organization: params.id,
 				template: selection.template,
@@ -2764,38 +2712,63 @@ export const actions: Actions = {
 			});
 			return {
 				draftCreated: true,
-				draft: {
-					id: String(record.id),
-					created: String(record.created ?? ''),
-					template: String(record.template ?? selection.template),
-					sentence: String(record.sentence ?? sentence),
-					selection: {
-						template: String(record.selection.template ?? selection.template),
-						teamCount: Number(record.selection.teamCount ?? selection.teamCount),
-						athletesPerTeam: Number(record.selection.athletesPerTeam ?? selection.athletesPerTeam),
-						requireBalancedTeams: Boolean(
-							record.selection.requireBalancedTeams ?? selection.requireBalancedTeams
-						),
-						groupTeams: Boolean(record.selection.groupTeams ?? selection.groupTeams),
-						includePurse: Boolean(record.selection.includePurse ?? selection.includePurse)
-					},
-					plan: {
-						template: String(record.plan.template ?? selection.template),
-						activity: String(record.plan.activity ?? 'disc-golf'),
-						teamCount: Number(record.plan.teamCount ?? selection.teamCount),
-						athletesPerTeam: Number(record.plan.athletesPerTeam ?? selection.athletesPerTeam),
-						plannedAthleteSlots: Number(
-							record.plan.plannedAthleteSlots ?? selection.teamCount * selection.athletesPerTeam
-						),
-						requireBalancedTeams: Boolean(
-							record.plan.requireBalancedTeams ?? selection.requireBalancedTeams
-						),
-						groupTeams: Boolean(record.plan.groupTeams ?? selection.groupTeams),
-						includePurse: Boolean(record.plan.includePurse ?? selection.includePurse),
-						actualRegistrations: Number(record.plan.actualRegistrations ?? 0),
-						plannedCapacitySeparateFromRegistrations: true
-					}
-				}
+				draft: normalizeTournamentDraftRecord(record)
+			};
+		} catch (err) {
+			const message = err instanceof Error ? err.message : pbErrorMessage(err);
+			return fail(400, { message, draft: null });
+		}
+	},
+
+	updateTournamentDraft: async ({ locals, request, params }) => {
+		if (!locals.pb || !locals.user) {
+			return fail(503, { message: 'PocketBase is not configured.' });
+		}
+
+		const memberships = await locals.pb.collection('memberships').getFullList({
+			filter: `organization = "${params.id}" && user = "${locals.user.id}"`,
+			fields: 'id,role'
+		});
+		const mine = memberships[0];
+		if (!mine || !['owner', 'admin'].includes(String(mine.role))) {
+			return fail(403, {
+				message: 'Owner or Admin access is required to update a tournament draft.'
+			});
+		}
+
+		const form = await request.formData();
+		const draftId = String(form.get('draftId') ?? '');
+		if (!draftId) {
+			return fail(400, { message: 'Choose a draft to update.', draft: null });
+		}
+
+		try {
+			const existing = await locals.pb.collection('tournament_drafts').getOne(draftId, {
+				fields: 'id,organization,status,template,sentence,selection,plan'
+			});
+			if (String(existing.organization) !== String(params.id)) {
+				return fail(404, { message: 'Draft not found in this organization.', draft: null });
+			}
+			const input = {
+				template: String(form.get('template') ?? TOURNAMENT_DRAFT_TEMPLATE),
+				teamCount: String(form.get('teamCount') ?? '12'),
+				athletesPerTeam: String(form.get('athletesPerTeam') ?? '2'),
+				requireBalancedTeams: String(form.get('requireBalancedTeams') ?? 'true'),
+				groupTeams: String(form.get('groupTeams') ?? 'true'),
+				includePurse: String(form.get('includePurse') ?? 'false')
+			};
+			const { selection, plan, sentence } = normalizeTournamentDraftSelection(input);
+			const updated = await locals.pb.collection('tournament_drafts').update(draftId, {
+				organization: params.id,
+				template: selection.template,
+				sentence,
+				selection,
+				plan,
+				status: 'draft'
+			});
+			return {
+				draftUpdated: true,
+				draft: normalizeTournamentDraftRecord(updated)
 			};
 		} catch (err) {
 			const message = err instanceof Error ? err.message : pbErrorMessage(err);

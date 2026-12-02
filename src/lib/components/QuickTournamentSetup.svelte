@@ -3,42 +3,17 @@
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
+	import {
+		TOURNAMENT_DRAFT_TEMPLATE,
+		buildTournamentDraftSentence,
+		type TournamentDraftRecord,
+		type TournamentDraftSelection
+	} from '$lib/tournament-drafts';
 
-	type Selection = {
-		template: 'disc-golf';
-		teamCount: number;
-		athletesPerTeam: number;
-		requireBalancedTeams: boolean;
-		groupTeams: boolean;
-		includePurse: boolean;
-	};
+	let { form, drafts = [] } = $props();
 
-	type DraftPlan = {
-		template: 'disc-golf';
-		activity: 'disc-golf';
-		teamCount: number;
-		athletesPerTeam: number;
-		plannedAthleteSlots: number;
-		requireBalancedTeams: boolean;
-		groupTeams: boolean;
-		includePurse: boolean;
-		actualRegistrations: number;
-		plannedCapacitySeparateFromRegistrations: true;
-	};
-
-	type DraftRecord = {
-		id: string;
-		created?: string;
-		sentence: string;
-		template: string;
-		selection: Selection;
-		plan: DraftPlan;
-	};
-
-	let { form } = $props();
-
-	const defaultSelection: Selection = {
-		template: 'disc-golf',
+	const defaultSelection: TournamentDraftSelection = {
+		template: TOURNAMENT_DRAFT_TEMPLATE,
 		teamCount: 12,
 		athletesPerTeam: 2,
 		requireBalancedTeams: true,
@@ -47,50 +22,70 @@
 	};
 	const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
+	let draftsList = $derived(Array.isArray(drafts) ? (drafts as TournamentDraftRecord[]) : []);
 	let teamCount = $state(defaultSelection.teamCount);
 	let athletesPerTeam = $state(defaultSelection.athletesPerTeam);
 	let requireBalancedTeams = $state(defaultSelection.requireBalancedTeams);
 	let groupTeams = $state(defaultSelection.groupTeams);
 	let includePurse = $state(defaultSelection.includePurse);
+	let editingDraftId = $state<string | null>(null);
 
 	const safeTeamCount = $derived(clamp(Number.isFinite(teamCount) ? teamCount : 12, 1, 64));
 	const safeAthletesPerTeam = $derived(
 		clamp(Number.isFinite(athletesPerTeam) ? athletesPerTeam : 2, 1, 12)
 	);
 	const plannedAthleteSlots = $derived(safeTeamCount * safeAthletesPerTeam);
-	const groupsOfTwo = $derived(safeTeamCount >= 2 ? Math.max(1, Math.round(safeTeamCount / 2)) : 1);
-	const sentence = $derived.by(() => {
-		const clauses: string[] = [`Plan a ${safeTeamCount}-team tournament`];
-		if (safeAthletesPerTeam > 0) {
-			clauses.push(`with ${safeAthletesPerTeam} athletes per team`);
-		}
-		clauses.push(`for ${plannedAthleteSlots} planned athlete slots`);
-		if (groupTeams) {
-			clauses.push(`across ${groupsOfTwo} groups of two teams`);
-		}
-		if (requireBalancedTeams) {
-			clauses.push('with one male and one female athlete per team');
-		}
-		if (includePurse) {
-			clauses.push('and include a prize purse');
-		}
-		return `${clauses.join(' ')}.`;
-	});
+	const sentence = $derived.by(() =>
+		buildTournamentDraftSentence({
+			template: TOURNAMENT_DRAFT_TEMPLATE,
+			teamCount: safeTeamCount,
+			athletesPerTeam: safeAthletesPerTeam,
+			requireBalancedTeams,
+			groupTeams,
+			includePurse
+		})
+	);
 
 	const savedDraft = $derived.by(() => {
 		if (!form || typeof form !== 'object' || !('draft' in form)) return null;
 		const draft = form.draft;
-		return draft && typeof draft === 'object' ? (draft as DraftRecord) : null;
+		return draft && typeof draft === 'object' ? (draft as TournamentDraftRecord) : null;
 	});
 
-	$effect(() => {
-		const draft = savedDraft;
+	function applyDraftSelection(draft: TournamentDraftRecord | null | undefined) {
 		if (!draft?.selection) return;
 		teamCount = Number(draft.selection.teamCount ?? defaultSelection.teamCount);
 		athletesPerTeam = Number(draft.selection.athletesPerTeam ?? defaultSelection.athletesPerTeam);
 		requireBalancedTeams = Boolean(draft.selection.requireBalancedTeams ?? true);
 		groupTeams = Boolean(draft.selection.groupTeams ?? true);
 		includePurse = Boolean(draft.selection.includePurse ?? false);
+		editingDraftId = draft.id ?? null;
+	}
+
+	function openDraft(draft: TournamentDraftRecord) {
+		applyDraftSelection(draft);
+	}
+
+	function resetDraftForm() {
+		editingDraftId = null;
+		teamCount = defaultSelection.teamCount;
+		athletesPerTeam = defaultSelection.athletesPerTeam;
+		requireBalancedTeams = defaultSelection.requireBalancedTeams;
+		groupTeams = defaultSelection.groupTeams;
+		includePurse = defaultSelection.includePurse;
+	}
+
+	$effect(() => {
+		if (savedDraft) {
+			applyDraftSelection(savedDraft);
+			return;
+		}
+		if (!editingDraftId && draftsList.length > 0) {
+			const first = draftsList[0];
+			if (first?.selection) {
+				applyDraftSelection(first);
+			}
+		}
 	});
 </script>
 
@@ -116,6 +111,42 @@
 	<div class="mt-5 rounded-xl border border-amber-200 bg-white/70 p-4 shadow-sm">
 		<p class="text-lg leading-relaxed font-medium">{sentence}</p>
 	</div>
+
+	{#if draftsList.length > 0}
+		<div class="mt-5 rounded-lg border border-amber-200 bg-white/70 p-4">
+			<div class="flex items-center justify-between gap-3">
+				<h4 class="text-sm font-semibold tracking-wide text-amber-800 uppercase">Saved drafts</h4>
+				<button
+					type="button"
+					class="text-sm font-medium text-amber-800 underline-offset-2 hover:underline"
+					onclick={resetDraftForm}
+				>
+					New plan
+				</button>
+			</div>
+			<div class="mt-3 grid gap-2">
+				{#each draftsList as draft (draft.id)}
+					<button
+						type="button"
+						class="rounded-md border border-amber-200 bg-amber-50 p-3 text-left text-sm text-amber-950 transition hover:border-amber-300 hover:bg-amber-100"
+						onclick={() => openDraft(draft)}
+					>
+						<div class="flex items-center justify-between gap-2">
+							<span class="font-medium">{draft.selection.teamCount} teams</span>
+							{#if editingDraftId === draft.id}
+								<span
+									class="rounded-full bg-amber-700 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white uppercase"
+								>
+									Editing
+								</span>
+							{/if}
+						</div>
+						<p class="mt-2 leading-relaxed text-amber-900/80">{draft.sentence}</p>
+					</button>
+				{/each}
+			</div>
+		</div>
+	{/if}
 
 	<div class="mt-5 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
 		<div class="grid gap-3 sm:grid-cols-2">
@@ -192,8 +223,15 @@
 		</div>
 	</div>
 
-	<form method="POST" action="?/createTournamentDraft" class="mt-5">
-		<input type="hidden" name="template" value="disc-golf" />
+	<form
+		method="POST"
+		action={editingDraftId ? '?/updateTournamentDraft' : '?/createTournamentDraft'}
+		class="mt-5"
+	>
+		{#if editingDraftId}
+			<input type="hidden" name="draftId" value={editingDraftId} />
+		{/if}
+		<input type="hidden" name="template" value={TOURNAMENT_DRAFT_TEMPLATE} />
 		<input type="hidden" name="teamCount" value={safeTeamCount} />
 		<input type="hidden" name="athletesPerTeam" value={safeAthletesPerTeam} />
 		<input type="hidden" name="requireBalancedTeams" value={String(requireBalancedTeams)} />
@@ -202,7 +240,7 @@
 		<input type="hidden" name="sentence" value={sentence} />
 		<Button type="submit" class="w-fit bg-amber-700 text-white hover:bg-amber-800">
 			<CheckCircle2 class="mr-2 size-4" aria-hidden="true" />
-			Save tournament draft
+			{editingDraftId ? 'Save changes' : 'Create tournament draft'}
 		</Button>
 	</form>
 

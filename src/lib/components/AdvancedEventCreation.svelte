@@ -20,16 +20,28 @@
 		form: unknown;
 	} = $props();
 
+	let newEventName = $state('');
 	let newSeasonId = $state('');
-	const newSeason = $derived(seasons.find((s) => s.id === newSeasonId));
+	let newEventStartsAt = $state('');
+	let newEventEndsAt = $state('');
 	let newMultiDay = $state(false);
 
+	const newSeason = $derived(seasons.find((s) => s.id === newSeasonId));
 	const formRecord = $derived(
 		form && typeof form === 'object' ? (form as Record<string, unknown>) : null
 	);
-
 	const message = $derived(
 		typeof formRecord?.eventCreationMessage === 'string' ? formRecord.eventCreationMessage : null
+	);
+	const hasEventName = $derived(newEventName.trim().length > 0);
+	const eventNameIncomplete = $derived(!hasEventName && newEventName.length > 0);
+	const endDateAfterStart = $derived(
+		newMultiDay && newEventStartsAt && newEventEndsAt
+			? new Date(newEventEndsAt + 'Z').getTime() > new Date(newEventStartsAt + 'Z').getTime()
+			: true
+	);
+	const addEventDisabled = $derived(
+		!hasEventName || (newMultiDay && (!newEventStartsAt || !newEventEndsAt || !endDateAfterStart))
 	);
 
 	function seasonMinimum(option: SeasonOption | undefined) {
@@ -41,7 +53,7 @@
 	}
 
 	function seasonDateHelp(option: SeasonOption | undefined) {
-		if (!option) return 'Choose a date and time for this independent event.';
+		if (!option) return 'Optional date and time. Leave blank for an independent event.';
 		return `Allowed dates: ${option.startsOn?.slice(0, 10) || 'no start limit'} to ${option.endsOn?.slice(0, 10) || 'no end limit'}.`;
 	}
 </script>
@@ -51,19 +63,18 @@
 	class="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-4"
 >
 	<summary class="cursor-pointer font-medium">
-		<Settings2 class="mr-2 inline-block size-4" aria-hidden="true" />Advanced setup · independent or
-		date-time planning
+		<Settings2 class="mr-2 inline-block size-4" aria-hidden="true" />Independent event entry · date
+		or season-based planning
 	</summary>
 	<p class="my-3 text-sm text-muted-foreground">
-		For a new season-linked team event with rounds and groups, use the guided setup above. These
-		existing controls create only the event record.
+		This creates one event record without the six-step guided setup. Use the guided flow for rounds,
+		groups, and roster-based event setup.
 	</p>
 	<Card.Root>
 		<Card.Header>
-			<Card.Title>Add an event</Card.Title>
+			<Card.Title>Independent event entry</Card.Title>
 			<Card.Description>
-				Choose a season or leave it independent — either way the event stays inside this
-				organization.
+				Create one event inside this organization without using the six-step setup guide.
 			</Card.Description>
 		</Card.Header>
 		<Card.Content>
@@ -75,7 +86,29 @@
 			<form method="POST" action="?/createEvent" class="grid gap-3 sm:grid-cols-2">
 				<div class="flex flex-col gap-1.5">
 					<Label for="event-name">Event name</Label>
-					<Input id="event-name" name="name" required maxlength={120} />
+					<Input
+						id="event-name"
+						name="name"
+						required
+						maxlength={120}
+						placeholder="Spring Open"
+						bind:value={newEventName}
+						aria-describedby="event-name-help"
+					/>
+					{#if eventNameIncomplete}
+						<p id="event-name-help" role="status" class="text-sm font-medium text-amber-800">
+							Add the event name before creating it.
+						</p>
+					{:else if newEventName.trim().length > 0 && newEventName.trim().length < 3}
+						<p id="event-name-help" role="status" class="text-sm font-medium text-amber-800">
+							Review: event names should be at least three characters. This rule is not enforced
+							yet.
+						</p>
+					{:else}
+						<p id="event-name-help" class="text-sm text-muted-foreground">
+							Required for every event.
+						</p>
+					{/if}
 				</div>
 				<div class="flex flex-col gap-1.5">
 					<Label for="new-event-venueName">Venue name (optional)</Label><Input
@@ -106,7 +139,7 @@
 					</select>
 				</div>
 				<div class="flex flex-col gap-1.5">
-					<Label for="event-starts">Starts at (optional)</Label>
+					<Label for="event-starts">Starts at</Label>
 					<Input
 						id="event-starts"
 						name="startsAt"
@@ -114,11 +147,17 @@
 						min={seasonMinimum(newSeason)}
 						max={seasonMaximum(newSeason)}
 						aria-describedby="event-date-help"
-						required={newMultiDay}
+						bind:value={newEventStartsAt}
 					/>
-					<p id="event-date-help" class="text-sm text-muted-foreground">
-						{seasonDateHelp(newSeason)}
-					</p>
+					{#if newMultiDay && (!newEventStartsAt || !newEventEndsAt || !endDateAfterStart)}
+						<p id="event-date-help" role="status" class="text-sm font-medium text-amber-800">
+							Choose a start and end time so the end is after the start.
+						</p>
+					{:else}
+						<p id="event-date-help" class="text-sm text-muted-foreground">
+							{seasonDateHelp(newSeason)}
+						</p>
+					{/if}
 				</div>
 
 				<div class="flex flex-col gap-2">
@@ -144,16 +183,23 @@
 								min={seasonMinimum(newSeason)}
 								max={seasonMaximum(newSeason)}
 								aria-describedby="event-end-help"
+								bind:value={newEventEndsAt}
 							/>
-							<p id="event-end-help" class="text-sm text-muted-foreground">
-								Choose an end after the start. {seasonDateHelp(newSeason)}
-							</p>
+							{#if !newEventEndsAt || !endDateAfterStart}
+								<p id="event-end-help" role="status" class="text-sm font-medium text-amber-800">
+									Choose an end after the start date and time.
+								</p>
+							{:else}
+								<p id="event-end-help" class="text-sm text-muted-foreground">
+									Choose an end after the start. {seasonDateHelp(newSeason)}
+								</p>
+							{/if}
 						</div>
 					{/if}
 				</div>
 
 				<div class="flex items-end">
-					<Button type="submit">
+					<Button type="submit" variant="positive" disabled={addEventDisabled}>
 						<Plus class="mr-1 size-4" /> Add event
 					</Button>
 				</div>
