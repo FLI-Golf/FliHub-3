@@ -2,6 +2,7 @@ import {
 	parseFundingTarget,
 	type SponsorshipFundingCondition
 } from '$lib/sponsorships/funding-threshold';
+import { courseNameTooShort } from '$lib/courses/name';
 import { createHash } from 'node:crypto';
 import {
 	DemoFillError,
@@ -3019,10 +3020,14 @@ export const actions: Actions = {
 	createCourse: async ({ locals, request, params }) => {
 		if (!locals.pb || !locals.user) return fail(503, { message: 'PocketBase is not configured.' });
 		const form = await request.formData();
+		const name = String(form.get('name') ?? '').trim();
+		if (courseNameTooShort(name)) {
+			return fail(400, { message: 'Enter a course name with at least three characters.' });
+		}
 		try {
 			await locals.pb.collection('courses').create({
 				organization: params.id,
-				name: String(form.get('name') ?? '').trim(),
+				name,
 				status: 'active'
 			});
 		} catch (err) {

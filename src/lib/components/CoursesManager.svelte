@@ -15,6 +15,7 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
+	import { COURSE_NAME_MINIMUM, courseNameTooShort } from '$lib/courses/name';
 
 	interface Course {
 		id: string;
@@ -49,6 +50,9 @@
 	}
 
 	let { courses, holes, positions, canManage, myRole, form }: Props = $props();
+
+	let newCourseName = $state('');
+	const newCourseMissing = $derived(COURSE_NAME_MINIMUM - newCourseName.trim().length);
 
 	const holesOf = (courseId: string) =>
 		holes.filter((h) => h.course === courseId && h.status === 'active');
@@ -134,9 +138,21 @@
 							required
 							maxlength={120}
 							placeholder="Course name"
+							aria-describedby="course-name-hint"
+							bind:value={newCourseName}
 						/>
+						{#if newCourseMissing > 0 && newCourseMissing < COURSE_NAME_MINIMUM}
+							<p id="course-name-hint" role="status" class="text-sm font-medium text-amber-800">
+								Add {newCourseMissing} more {newCourseMissing === 1 ? 'character' : 'characters'} to reach
+								three.
+							</p>
+						{:else}
+							<p id="course-name-hint" class="text-sm text-muted-foreground">
+								At least three characters.
+							</p>
+						{/if}
 					</div>
-					<Button type="submit" variant="positive">
+					<Button type="submit" variant="positive" disabled={courseNameTooShort(newCourseName)}>
 						<Plus class="mr-1 size-4" /> Create course
 					</Button>
 				</form>
