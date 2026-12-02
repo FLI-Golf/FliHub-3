@@ -28,6 +28,11 @@ import type { OrgRole } from '$lib/server/auth';
 import { pbErrorMessage, pbErrorStatus, toOrganizationDTO } from '$lib/server/auth';
 import { getCapability } from '$lib/capabilities/catalog';
 import type { StandingsTable } from '$lib/public-page';
+import {
+	TOURNAMENT_DRAFT_TEMPLATE,
+	normalizeTournamentDraftRecord,
+	normalizeTournamentDraftSelection
+} from '$lib/tournament-drafts';
 
 const ID_PATTERN = /^[a-z0-9]{15}$/;
 
@@ -947,6 +952,21 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		}
 	}
 
+	let tournamentDrafts: ReturnType<typeof normalizeTournamentDraftRecord>[];
+	try {
+		tournamentDrafts = (
+			await pb.collection('tournament_drafts').getFullList({
+				filter: pb.filter('organization = {:organization} && status = "draft"', {
+					organization: params.id
+				}),
+				sort: '-created,id',
+				fields: 'id,created,template,sentence,selection,plan,status'
+			})
+		).map((draft) => normalizeTournamentDraftRecord(draft));
+	} catch {
+		tournamentDrafts = [];
+	}
+
 	return {
 		organization: dto,
 		myRole,
@@ -980,7 +1000,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		coursesData,
 		scoringData,
 		standingsData,
-		fantasyData
+		fantasyData,
+		tournamentDrafts
 	};
 };
 
@@ -2651,6 +2672,108 @@ export const actions: Actions = {
 			return fail(pbErrorStatus(err), { eventCreationMessage: pbErrorMessage(err) });
 		}
 		return { created: true };
+	},
+
+	createTournamentDraft: async ({ locals, request, params }) => {
+		if (!locals.pb || !locals.user) {
+			return fail(503, { message: 'PocketBase is not configured.' });
+		}
+
+		const memberships = await locals.pb.collection('memberships').getFullList({
+			filter: `organization = "${params.id}" && user = "${locals.user.id}"`,
+			fields: 'id,role'
+		});
+		const mine = memberships[0];
+		if (!mine || !['owner', 'admin'].includes(String(mine.role))) {
+			return fail(403, {
+				message: 'Owner or Admin access is required to save a tournament draft.'
+			});
+		}
+
+		const form = await request.formData();
+		const input = {
+			template: String(form.get('template') ?? TOURNAMENT_DRAFT_TEMPLATE),
+			teamCount: String(form.get('teamCount') ?? '12'),
+			athletesPerTeam: String(form.get('athletesPerTeam') ?? '2'),
+			requireBalancedTeams: String(form.get('requireBalancedTeams') ?? 'true'),
+			groupTeams: String(form.get('groupTeams') ?? 'true'),
+			includePurse: String(form.get('includePurse') ?? 'false')
+		};
+
+		try {
+			const { selection, plan, sentence } = normalizeTournamentDraftSelection(input);
+			const record = await locals.pb.collection('tournament_drafts').create({
+				organization: params.id,
+				template: selection.template,
+				sentence,
+				selection,
+				plan,
+				status: 'draft'
+			});
+			return {
+				draftCreated: true,
+				draft: normalizeTournamentDraftRecord(record)
+			};
+		} catch (err) {
+			const message = err instanceof Error ? err.message : pbErrorMessage(err);
+			return fail(400, { message, draft: null });
+		}
+	},
+
+	updateTournamentDraft: async ({ locals, request, params }) => {
+		if (!locals.pb || !locals.user) {
+			return fail(503, { message: 'PocketBase is not configured.' });
+		}
+
+		const memberships = await locals.pb.collection('memberships').getFullList({
+			filter: `organization = "${params.id}" && user = "${locals.user.id}"`,
+			fields: 'id,role'
+		});
+		const mine = memberships[0];
+		if (!mine || !['owner', 'admin'].includes(String(mine.role))) {
+			return fail(403, {
+				message: 'Owner or Admin access is required to update a tournament draft.'
+			});
+		}
+
+		const form = await request.formData();
+		const draftId = String(form.get('draftId') ?? '');
+		if (!draftId) {
+			return fail(400, { message: 'Choose a draft to update.', draft: null });
+		}
+
+		try {
+			const existing = await locals.pb.collection('tournament_drafts').getOne(draftId, {
+				fields: 'id,organization,status,template,sentence,selection,plan'
+			});
+			if (String(existing.organization) !== String(params.id)) {
+				return fail(404, { message: 'Draft not found in this organization.', draft: null });
+			}
+			const input = {
+				template: String(form.get('template') ?? TOURNAMENT_DRAFT_TEMPLATE),
+				teamCount: String(form.get('teamCount') ?? '12'),
+				athletesPerTeam: String(form.get('athletesPerTeam') ?? '2'),
+				requireBalancedTeams: String(form.get('requireBalancedTeams') ?? 'true'),
+				groupTeams: String(form.get('groupTeams') ?? 'true'),
+				includePurse: String(form.get('includePurse') ?? 'false')
+			};
+			const { selection, plan, sentence } = normalizeTournamentDraftSelection(input);
+			const updated = await locals.pb.collection('tournament_drafts').update(draftId, {
+				organization: params.id,
+				template: selection.template,
+				sentence,
+				selection,
+				plan,
+				status: 'draft'
+			});
+			return {
+				draftUpdated: true,
+				draft: normalizeTournamentDraftRecord(updated)
+			};
+		} catch (err) {
+			const message = err instanceof Error ? err.message : pbErrorMessage(err);
+			return fail(400, { message, draft: null });
+		}
 	},
 
 	updateEvent: async ({ locals, request, params }) => {

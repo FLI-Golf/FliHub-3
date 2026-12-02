@@ -18,6 +18,7 @@
 	import CompetitionsManager from '$lib/components/CompetitionsManager.svelte';
 	import EventsManager from '$lib/components/EventsManager.svelte';
 	import AdvancedEventCreation from '$lib/components/AdvancedEventCreation.svelte';
+	import QuickTournamentSetup from '$lib/components/QuickTournamentSetup.svelte';
 	import GuidedEventSetup from '$lib/components/GuidedEventSetup.svelte';
 	import EventOpsManager from '$lib/components/EventOpsManager.svelte';
 	import CoursesManager from '$lib/components/CoursesManager.svelte';
@@ -197,6 +198,32 @@
 					</span>
 				</summary>
 				<div class="pt-4">
+					<div class="mb-5">
+						<QuickTournamentSetup drafts={data.tournamentDrafts ?? []} {form} />
+					</div>
+					<details class="mb-6 rounded-md border-2 border-slate-200 bg-slate-50 text-slate-900">
+						<summary
+							class="flex cursor-pointer list-none items-center justify-between gap-3 rounded-md p-4 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden"
+						>
+							<span class="flex flex-col items-start gap-0.5">
+								<span>Advanced setup</span>
+								<span class="text-xs font-medium text-slate-600">Event setup · Step 1 of 6</span>
+							</span>
+						</summary>
+						<div class="space-y-4 px-4 pb-4">
+							<GuidedEventSetup
+								seasons={data.eventsData.seasons}
+								courses={data.eventsData.courses}
+								entries={data.eventsData.entries}
+								roster={data.eventsData.rosterMemberships}
+								members={data.eventsData.members}
+								currentUserId={data.eventsData.currentUserId}
+								capabilities={data.organization.capabilities}
+								loadError={data.eventsData.setupLoadError}
+								{form}
+							/>
+						</div>
+					</details>
 					{#if import.meta.env.DEV}
 						<details
 							class="mb-6 rounded-md border-2 border-amber-300 bg-amber-50 text-amber-950"
@@ -287,22 +314,19 @@
 							</div>
 						</details>
 					{/if}
-					<GuidedEventSetup
-						seasons={data.eventsData.seasons}
-						courses={data.eventsData.courses}
-						entries={data.eventsData.entries}
-						roster={data.eventsData.rosterMemberships}
-						members={data.eventsData.members}
-						currentUserId={data.eventsData.currentUserId}
-						capabilities={data.organization.capabilities}
-						loadError={data.eventsData.setupLoadError}
-						{form}
-					/>
+					<div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+						<h3 class="text-sm font-semibold tracking-wide text-slate-700 uppercase">
+							Independent event entry
+						</h3>
+						<p class="mt-1 text-sm text-slate-600">
+							Create a single event without using the six-step setup guide.
+						</p>
+						<div class="mt-3">
+							<AdvancedEventCreation seasons={data.eventsData.seasons} {form} />
+						</div>
+					</div>
 				</div>
 			</details>
-		{/if}
-		{#if data.canManage}
-			<AdvancedEventCreation seasons={data.eventsData.seasons} {form} />
 		{/if}
 		<div class="flex flex-wrap gap-2" role="group" aria-label="Event view">
 			<Button
