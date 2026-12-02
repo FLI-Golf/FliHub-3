@@ -51,8 +51,8 @@
 	class="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-4"
 >
 	<summary class="cursor-pointer font-medium">
-		<Settings2 class="mr-2 inline-block size-4" aria-hidden="true" />Advanced event creation ·
-		independent or date-time planning
+		<Settings2 class="mr-2 inline-block size-4" aria-hidden="true" />Advanced setup · independent or
+		date-time planning
 	</summary>
 	<p class="my-3 text-sm text-muted-foreground">
 		For a new season-linked team event with rounds and groups, use the guided setup above. These

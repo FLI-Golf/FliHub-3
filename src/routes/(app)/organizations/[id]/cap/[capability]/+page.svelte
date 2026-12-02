@@ -18,6 +18,7 @@
 	import CompetitionsManager from '$lib/components/CompetitionsManager.svelte';
 	import EventsManager from '$lib/components/EventsManager.svelte';
 	import AdvancedEventCreation from '$lib/components/AdvancedEventCreation.svelte';
+	import QuickTournamentSetup from '$lib/components/QuickTournamentSetup.svelte';
 	import GuidedEventSetup from '$lib/components/GuidedEventSetup.svelte';
 	import EventOpsManager from '$lib/components/EventOpsManager.svelte';
 	import CoursesManager from '$lib/components/CoursesManager.svelte';
@@ -197,6 +198,9 @@
 					</span>
 				</summary>
 				<div class="pt-4">
+					<div class="mb-5">
+						<QuickTournamentSetup {form} />
+					</div>
 					{#if import.meta.env.DEV}
 						<details
 							class="mb-6 rounded-md border-2 border-amber-300 bg-amber-50 text-amber-950"

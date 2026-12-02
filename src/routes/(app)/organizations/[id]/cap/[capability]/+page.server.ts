@@ -30,6 +30,79 @@ import { getCapability } from '$lib/capabilities/catalog';
 import type { StandingsTable } from '$lib/public-page';
 
 const ID_PATTERN = /^[a-z0-9]{15}$/;
+const TOURNAMENT_DRAFT_TEMPLATE = 'disc-golf';
+
+function buildTournamentDraftSentence(selection: {
+	template: string;
+	teamCount: number;
+	athletesPerTeam: number;
+	requireBalancedTeams: boolean;
+	groupTeams: boolean;
+	includePurse: boolean;
+}) {
+	const clauses: string[] = [`Plan a ${selection.teamCount}-team tournament`];
+	if (selection.athletesPerTeam > 0) {
+		clauses.push(`with ${selection.athletesPerTeam} athletes per team`);
+	}
+	clauses.push(`for ${selection.teamCount * selection.athletesPerTeam} planned athlete slots`);
+	if (selection.groupTeams) {
+		clauses.push(`across ${Math.max(1, Math.round(selection.teamCount / 2))} groups of two teams`);
+	}
+	if (selection.requireBalancedTeams) {
+		clauses.push('with one male and one female athlete per team');
+	}
+	if (selection.includePurse) {
+		clauses.push('and include a prize purse');
+	}
+	return `${clauses.join(' ')}.`;
+}
+
+function validateTournamentDraftSelection(input: Record<string, unknown>) {
+	const template = String(input.template ?? TOURNAMENT_DRAFT_TEMPLATE);
+	if (template !== TOURNAMENT_DRAFT_TEMPLATE) {
+		throw new Error(
+			'Only the disc-golf template is currently supported for quick tournament drafts.'
+		);
+	}
+	const teamCount = Number(input.teamCount ?? 12);
+	const athletesPerTeam = Number(input.athletesPerTeam ?? 2);
+	const requireBalancedTeams = String(input.requireBalancedTeams ?? 'true') === 'true';
+	const groupTeams = String(input.groupTeams ?? 'true') === 'true';
+	const includePurse = String(input.includePurse ?? 'false') === 'true';
+	if (!Number.isInteger(teamCount) || teamCount < 1 || teamCount > 64) {
+		throw new Error('Use 1–64 teams for the quick tournament draft.');
+	}
+	if (!Number.isInteger(athletesPerTeam) || athletesPerTeam < 1 || athletesPerTeam > 12) {
+		throw new Error('Use 1–12 athletes per team for the quick tournament draft.');
+	}
+	if (requireBalancedTeams && athletesPerTeam !== 2) {
+		throw new Error(
+			'Balanced team composition is only valid for the two-athlete disc-golf template.'
+		);
+	}
+	const selection = {
+		template,
+		teamCount,
+		athletesPerTeam,
+		requireBalancedTeams,
+		groupTeams,
+		includePurse
+	};
+	const plan = {
+		template,
+		activity: 'disc-golf',
+		teamCount,
+		athletesPerTeam,
+		plannedAthleteSlots: teamCount * athletesPerTeam,
+		requireBalancedTeams,
+		groupTeams,
+		includePurse,
+		actualRegistrations: 0,
+		plannedCapacitySeparateFromRegistrations: true
+	};
+	const sentence = buildTournamentDraftSentence(selection);
+	return { selection, plan, sentence };
+}
 
 function sponsorshipSeedId(organization: string, key: string): string {
 	return createHash('sha256')
@@ -2651,6 +2724,83 @@ export const actions: Actions = {
 			return fail(pbErrorStatus(err), { eventCreationMessage: pbErrorMessage(err) });
 		}
 		return { created: true };
+	},
+
+	createTournamentDraft: async ({ locals, request, params }) => {
+		if (!locals.pb || !locals.user) {
+			return fail(503, { message: 'PocketBase is not configured.' });
+		}
+
+		const memberships = await locals.pb.collection('memberships').getFullList({
+			filter: `organization = "${params.id}" && user = "${locals.user.id}"`,
+			fields: 'id,role'
+		});
+		const mine = memberships[0];
+		if (!mine || !['owner', 'admin'].includes(String(mine.role))) {
+			return fail(403, {
+				message: 'Owner or Admin access is required to save a tournament draft.'
+			});
+		}
+
+		const form = await request.formData();
+		const input = {
+			template: String(form.get('template') ?? TOURNAMENT_DRAFT_TEMPLATE),
+			teamCount: String(form.get('teamCount') ?? '12'),
+			athletesPerTeam: String(form.get('athletesPerTeam') ?? '2'),
+			requireBalancedTeams: String(form.get('requireBalancedTeams') ?? 'true'),
+			groupTeams: String(form.get('groupTeams') ?? 'true'),
+			includePurse: String(form.get('includePurse') ?? 'false')
+		};
+
+		try {
+			const { selection, plan, sentence } = validateTournamentDraftSelection(input);
+			const record = await locals.pb.collection('tournament_drafts').create({
+				organization: params.id,
+				template: selection.template,
+				sentence,
+				selection,
+				plan,
+				status: 'draft'
+			});
+			return {
+				draftCreated: true,
+				draft: {
+					id: String(record.id),
+					created: String(record.created ?? ''),
+					template: String(record.template ?? selection.template),
+					sentence: String(record.sentence ?? sentence),
+					selection: {
+						template: String(record.selection.template ?? selection.template),
+						teamCount: Number(record.selection.teamCount ?? selection.teamCount),
+						athletesPerTeam: Number(record.selection.athletesPerTeam ?? selection.athletesPerTeam),
+						requireBalancedTeams: Boolean(
+							record.selection.requireBalancedTeams ?? selection.requireBalancedTeams
+						),
+						groupTeams: Boolean(record.selection.groupTeams ?? selection.groupTeams),
+						includePurse: Boolean(record.selection.includePurse ?? selection.includePurse)
+					},
+					plan: {
+						template: String(record.plan.template ?? selection.template),
+						activity: String(record.plan.activity ?? 'disc-golf'),
+						teamCount: Number(record.plan.teamCount ?? selection.teamCount),
+						athletesPerTeam: Number(record.plan.athletesPerTeam ?? selection.athletesPerTeam),
+						plannedAthleteSlots: Number(
+							record.plan.plannedAthleteSlots ?? selection.teamCount * selection.athletesPerTeam
+						),
+						requireBalancedTeams: Boolean(
+							record.plan.requireBalancedTeams ?? selection.requireBalancedTeams
+						),
+						groupTeams: Boolean(record.plan.groupTeams ?? selection.groupTeams),
+						includePurse: Boolean(record.plan.includePurse ?? selection.includePurse),
+						actualRegistrations: Number(record.plan.actualRegistrations ?? 0),
+						plannedCapacitySeparateFromRegistrations: true
+					}
+				}
+			};
+		} catch (err) {
+			const message = err instanceof Error ? err.message : pbErrorMessage(err);
+			return fail(400, { message, draft: null });
+		}
 	},
 
 	updateEvent: async ({ locals, request, params }) => {
