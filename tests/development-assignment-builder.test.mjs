@@ -19,8 +19,11 @@ import { test } from 'node:test';
 import {
 	discoverAssignmentContext,
 	prepareAssignment,
+	researchAssignment,
 	runAssignmentBuilder
 } from '../tools/development/assignment-builder.mjs';
+import { launchInteractiveCodex } from '../tools/development/interactive-codex.mjs';
+import { runIssueRecommendation } from '../tools/development/issue-recommendation.mjs';
 
 function fixture(t) {
 	const root = mkdtempSync(join(tmpdir(), 'flihub-assignment-test-'));
@@ -64,6 +67,7 @@ const inputs = {
 const replies = [
 	'1',
 	inputs.objective,
+	'',
 	inputs.paths.join(','),
 	inputs.scope,
 	inputs.exclusions,
@@ -117,7 +121,9 @@ test('does not follow instruction symlinks or execute configured Git helpers', (
 	const { root, git } = fixture(t);
 	symlinkSync('/dev/null', join(root, 'AGENTS.override.md'));
 	const hook = join(root, 'fixture-hook');
-	writeFileSync(hook, '#!/bin/sh\ntouch ./unexpected-execution\n', { mode: 0o700 });
+	writeFileSync(hook, '#!/bin/sh\ntouch ./unexpected-execution\n', {
+		mode: 0o700
+	});
 	writeFileSync(join(root, '.gitattributes'), 'AGENTS.md filter=fixture\n');
 	git('add', '.gitattributes');
 	git('config', 'core.fsmonitor', hook);
@@ -175,7 +181,11 @@ test('serializes normalized custom input deterministically with explicit boundar
 
 test('supports the fixed documented roadmap objective and rejects a missing roadmap', (t) => {
 	const { root, git } = fixture(t);
-	const roadmap = { ...inputs, kind: 'roadmap', objective: 'Ignored arbitrary phase' };
+	const roadmap = {
+		...inputs,
+		kind: 'roadmap',
+		objective: 'Ignored arbitrary phase'
+	};
 	assert.match(
 		prepareAssignment(root, roadmap).text,
 		/milestone 3\)\nObjective: "Add human assignment review and export\."/
@@ -368,7 +378,7 @@ test('revision retains unchanged inputs and requires approval of the revised tex
 	const revised = prepareAssignment(root, { ...inputs, objective });
 	const originalPath = exportDestination(t, original);
 	const revisedPath = exportDestination(t, revised);
-	const edits = ['1', objective, '', '', '', '', '', '', ''];
+	const edits = ['1', objective, '', '', '', '', '', '', '', ''];
 	const start = [...replies, approvalFor(original), 'revise', ...edits];
 	const refusal = await reviewSession(root, [...start, approvalFor(original), 'export']);
 	assert.ok(refusal.some((line) => line.includes('Assignment action refused')));
@@ -409,3 +419,513 @@ test('refuses to overwrite either an existing file or a symlink', async (t) => {
 	assert.ok(lstatSync(path).isSymbolicLink());
 	assert.equal(existsSync(target), false);
 });
+
+test('research searches committed source, follows imports and keeps proposed paths advisory', async (t) => {
+	const { root, git } = fixture(t);
+	mkdirSync(join(root, 'src/lib'), { recursive: true });
+	mkdirSync(join(root, 'tests'));
+	const entry = 'src/lib/QuickTournamentSetup.svelte';
+	const helper = 'src/lib/fantasy-rules.ts';
+	const focusedTest = 'tests/quick-tournament.test.mjs';
+	writeFileSync(
+		join(root, entry),
+		`<script>
+import { fantasyEligibility } from './fantasy-rules.js';
+const fantasyPreview = fantasyEligibility();
+</script>`
+	);
+	writeFileSync(join(root, helper), 'export function fantasyEligibility() { return true; }');
+	writeFileSync(join(root, focusedTest), '// Quick Tournament fantasy eligibility preview');
+	writeFileSync(
+		join(root, 'src/lib/fantasy-preview.env.ts'),
+		'Quick Tournament fantasy eligibility preview'
+	);
+	symlinkSync('/dev/null', join(root, 'src/lib/quick-tournament-link.ts'));
+	git('add', '.');
+	git(
+		'-c',
+		'user.name=Fixture',
+		'-c',
+		'user.email=fixture@example.test',
+		'commit',
+		'-qm',
+		'Research fixture'
+	);
+	writeFileSync(
+		join(root, 'src/lib/fantasy-preview-only.ts'),
+		'Quick Tournament fantasy eligibility preview'
+	);
+	const objective = 'Add fantasy eligibility preview to Quick Tournament Setup';
+	const context = discoverAssignmentContext(root);
+	const research = researchAssignment(context, objective);
+	assert.deepEqual(research.paths, [entry, focusedTest]);
+	assert.ok(
+		research.findings.some(
+			({ path, symbols, reason }) =>
+				path === helper && symbols.includes('fantasyEligibility') && reason.includes('Imported')
+		)
+	);
+	for (const finding of research.findings) {
+		assert.doesNotMatch(finding.path, /env|link|only/);
+	}
+	assert.equal(researchAssignment(context, 'xylophone'), null);
+
+	const draft = prepareAssignment(root, {
+		...inputs,
+		objective,
+		paths: [entry],
+		research: true,
+		researchCommit: context.commit
+	});
+	assert.match(draft.text, /## Reviewed local research/);
+	assert.deepEqual(draft.paths, [entry]);
+	assert.match(
+		draft.text,
+		/## Implementation scope\nPaths: "src\/lib\/QuickTournamentSetup.svelte"\n/
+	);
+	const terminal = await reviewSession(root, [
+		'1',
+		objective,
+		'research',
+		entry,
+		inputs.scope,
+		inputs.exclusions,
+		inputs.acceptance,
+		inputs.verification,
+		'no',
+		'no',
+		'copy'
+	]);
+	assert.ok(terminal.some((line) => line.includes('Proposed edit paths for operator review')));
+	assert.ok(terminal.some((line) => line === draft.text));
+	const adopted = prepareAssignment(root, {
+		...inputs,
+		objective,
+		paths: research.paths,
+		research: true,
+		researchCommit: context.commit
+	});
+	const adoptedPath = exportDestination(t, adopted);
+	await reviewSession(root, [
+		'1',
+		objective,
+		'research',
+		'use proposed',
+		inputs.scope,
+		inputs.exclusions,
+		inputs.acceptance,
+		inputs.verification,
+		'no',
+		'no',
+		approvalFor(adopted),
+		'export'
+	]);
+	assert.equal(readFileSync(adoptedPath, 'utf8'), adopted.text);
+});
+
+test('explicit interactive handoff sends the approved bytes and authorization to a local stub', async (t) => {
+	const { root } = fixture(t);
+	const draft = prepareAssignment(root, inputs);
+	const exported = exportDestination(t, draft);
+	const reportPath = `/tmp/flihub-development-assignment-${draft.id}-report.txt`;
+	assert.equal(existsSync(reportPath), false);
+	t.after(() => rmSync(reportPath, { force: true }));
+	const captured = join(root, 'captured.json');
+	const stubRoot = mkdtempSync(join(tmpdir(), 'flihub-codex-stub-'));
+	t.after(() => rmSync(stubRoot, { recursive: true, force: true }));
+	const stub = join(stubRoot, 'codex-stub');
+	writeFileSync(
+		stub,
+		`#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(captured)}, JSON.stringify({
+	args: process.argv.slice(2), root: process.cwd(),
+	jevKeyPresent: Object.hasOwn(process.env, 'TYPESAFE_API_KEY')
+}));
+fs.writeFileSync(${JSON.stringify(reportPath)}, ${JSON.stringify(
+			`# FliHub completion report
+Report format version: 1
+Assignment ID: ${draft.id}
+Assignment format version: 1
+Starting checkpoint: ${draft.context.commit}
+Ending checkpoint: ${draft.context.commit}
+
+## Changed files
+None.
+## Completed work
+Stub evidence.
+## Incomplete work
+None.
+## Blockers
+None.
+## Verification
+Stub evidence.
+## Git status
+Clean.
+## Security outcomes
+Offline fixture.
+## Remaining work
+None.
+`
+		)}, { mode: 0o600 });
+process.exit(0);
+`,
+		{ mode: 0o700 }
+	);
+	const output = [];
+	const prompts = [];
+	const answers = [...replies, approvalFor(draft), '1', 'export', 'review', ''];
+	await runAssignmentBuilder({
+		question: async (prompt) => {
+			prompts.push(prompt);
+			return answers.shift() ?? '';
+		},
+		print: (line) => output.push(line),
+		repository: root,
+		signal: new AbortController().signal,
+		withTerminal: (run) => run(),
+		launch: (options) => launchInteractiveCodex(options, stub)
+	});
+	assert.deepEqual(readFileSync(exported), Buffer.from(draft.text));
+	const invocation = JSON.parse(readFileSync(captured, 'utf8'));
+	assert.equal(invocation.root, root);
+	assert.equal(invocation.jevKeyPresent, false);
+	assert.deepEqual(invocation.args.slice(0, -1), [
+		'--no-daemon',
+		'--sandbox',
+		'workspace-write',
+		'--cd',
+		root,
+		'--'
+	]);
+	const prompt = invocation.args.at(-1);
+	assert.match(prompt, /^Operator authorization for this interactive session/);
+	assert.ok(prompt.includes(approvalFor(draft).slice('approve '.length)));
+	assert.ok(prompt.endsWith(draft.text + '--- End exact approved assignment ---\n'));
+	assert.ok(output.some((line) => line.includes(`Assignment: ${draft.id}\nWorktree: ${root}`)));
+	assert.ok(output.some((line) => line.includes('Codex usage status: Unknown')));
+	assert.ok(output.some((line) => line.startsWith('Running')));
+	assert.ok(output.includes('Codex exited with code 0.'));
+	assert.ok(output.some((line) => line.startsWith('Report ready')));
+	assert.ok(output.some((line) => line.includes('acceptance is pending')));
+	assert.ok(output.some((line) => line.includes('unverified worker claims')));
+	assert.ok(prompts.every((line) => !line.startsWith('Exported assignment ID')));
+});
+
+for (const state of ['usage-limit', 'interrupted', 'refused', 'manual', 'cancel-export']) {
+	test(`approved handoff handles ${state} and preserves authorization and recovery boundaries`, async (t) => {
+		const { root } = fixture(t);
+		const dirtyPath = join(root, 'tools/example.mjs');
+		writeFileSync(dirtyPath, 'pre-existing local change');
+		const draft = prepareAssignment(root, inputs);
+		const path = exportDestination(t, draft);
+		const reportPath = `/tmp/flihub-development-assignment-${draft.id}-report.txt`;
+		assert.equal(existsSync(reportPath), false);
+		t.after(() => rmSync(reportPath, { force: true }));
+		const output = [];
+		const mayLaunch = state === 'usage-limit' || state === 'interrupted';
+		const choices = state === 'manual' ? ['2'] : ['1', state === 'cancel-export' ? '' : 'export'];
+		const answers = [...replies, approvalFor(draft), ...choices, ...(mayLaunch ? ['2'] : [])];
+		let launches = 0;
+		await runAssignmentBuilder({
+			question: async (prompt) => {
+				if (state === 'refused' && prompt.startsWith('Enter export to save')) {
+					writeFileSync(join(root, 'changed-after-approval'), 'local change');
+				}
+				assert.ok(answers.length, prompt);
+				return answers.shift();
+			},
+			print: (line) => output.push(line),
+			repository: root,
+			signal: new AbortController().signal,
+			withTerminal: (run) => run(),
+			launch: () => {
+				assert.ok(mayLaunch);
+				launches++;
+				writeFileSync(dirtyPath, 'changed contents with the same status');
+				if (state === 'interrupted')
+					writeFileSync(
+						reportPath,
+						'Partial fixture report. A check was started; its result is unknown.',
+						{
+							mode: 0o600
+						}
+					);
+				return state === 'usage-limit'
+					? { started: true, code: 1, signal: null, reason: 'usage-limit' }
+					: { started: true, code: null, signal: 'SIGINT' };
+			}
+		});
+		assert.deepEqual(answers, []);
+		assert.equal(launches, mayLaunch ? 1 : 0);
+		assert.equal(existsSync(path), mayLaunch);
+		assert.ok(output.some((line) => line.includes('Codex usage status: Unknown')));
+		const handoff = output.find((line) => line.startsWith('Manual handoff'));
+		if (state === 'manual' || mayLaunch) {
+			assert.ok(handoff.includes(draft.text + '--- End exact approved assignment ---'));
+		} else {
+			assert.equal(handoff, undefined);
+		}
+		if (mayLaunch) {
+			assert.match(handoff, /Recovery — incomplete/u);
+			assert.match(handoff, /worktree Changes present/u);
+			assert.match(handoff, /already-dirty files may have changed/u);
+			assert.match(handoff, /Remaining work: reconcile/u);
+			if (state === 'interrupted') {
+				assert.match(handoff, /signal SIGINT/u);
+				assert.match(handoff, /Partial fixture report/u);
+				assert.match(handoff, /identity and claims are unverified/u);
+			} else {
+				assert.match(handoff, /reported a usage limit/u);
+				assert.match(handoff, /No partial completion report was found/u);
+			}
+		}
+		if (state === 'refused') assert.ok(output.some((line) => line.includes('checkpoint changed')));
+	});
+}
+
+function recommendationFixture(t, root, failure, commerce = false) {
+	const bin = join(root, 'bin');
+	mkdirSync(bin);
+	const calls = join(bin, 'calls');
+	const oldPath = process.env.PATH;
+	process.env.PATH = bin + ':' + oldPath;
+	t.after(() => {
+		process.env.PATH = oldPath;
+	});
+	writeFileSync(
+		join(bin, 'gh'),
+		`#!/usr/bin/env node
+const { appendFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');
+const failure = ${JSON.stringify(failure ?? null)};
+if (args[0] === 'issue' && args[1] === 'list' && args.includes('open')) {
+	if (failure === 'list') process.exit(1);
+	console.log(JSON.stringify(${
+		commerce
+			? JSON.stringify([
+					{ number: 98, title: 'Review Jev console roadmap workflow' },
+					{ number: 106, title: 'Evaluate commerce and financial integration' }
+				])
+			: 'null'
+	} ?? [
+		{number: 12, title: 'Improve Jev workflow'},
+		{number: 14, title: 'Improve form buttons'},
+		{number: 15, title: 'Add visual dashboard'},
+		{number: 16, title: 'Milestone — Public UI'}
+	]));
+} else if (args[0] === 'api' && args[1] === 'graphql' && args[3].startsWith('query=query {')) {
+	if (failure === 'details') process.exit(1);
+	console.log(JSON.stringify({data: {repository: ${
+		commerce
+			? JSON.stringify({
+					i98: {
+						state: 'OPEN',
+						body: '- [ ] Review Jev console workflow',
+						comments: { nodes: [] }
+					},
+					i106: {
+						state: 'OPEN',
+						body: '## Objective and governing documentation\n\nEvaluate shared payment infrastructure under the Platform Development, Funding and Charity Event roadmaps.\n\n## Scope\nReview reconciliation by transaction type.',
+						comments: { nodes: [] }
+					}
+				})
+			: 'null'
+	} ?? {
+		i12: {state:'OPEN', body:'- [ ] Clarify Jev advisory approval prompts', comments:{nodes:[]}},
+		i14: {state:'OPEN', body:'- [ ] Update visible form button spacing', comments:{nodes:[]}},
+		i15: {state:'OPEN', body:'- [ ] Add the UI widget', comments:{nodes:[{
+			body:'Currently blocked until the owner accepts the foundation.',
+			url:'https://github.com/FLI-Golf/FliHub-3/issues/15#issuecomment-11'
+		}]}},
+		i16: {state:'OPEN', body:'- [ ] Add visual components', comments:{nodes:[]}}
+	}}}));
+} else process.exit(1);
+`,
+		{ mode: 0o700 }
+	);
+	return () => readFileSync(calls, 'utf8').trim().split('\n').map(JSON.parse);
+}
+
+test('issue recommendation batches reads, refines its ranking and transfers to exact review', async (t) => {
+	const { root, git } = fixture(t);
+	writeFileSync(join(root, 'README.md'), '# Fixture\n\n## Form button spacing\n');
+	writeFileSync(
+		join(root, 'docs/INTELLIGENCE-ROADMAP.md'),
+		'# Roadmap\n\n## Form button spacing\n- Button spacing requires accessibility review.\n'
+	);
+	writeFileSync(join(root, 'tools/form-button.mjs'), 'export const formButtonSpacing = 8;');
+	mkdirSync(join(root, 'tests'));
+	writeFileSync(join(root, 'tests/form-button.test.mjs'), '// Covers form button spacing.');
+	git('add', '.');
+	git(
+		'-c',
+		'user.name=Fixture',
+		'-c',
+		'user.email=fixture@example.test',
+		'commit',
+		'-qm',
+		'Research references'
+	);
+	const calls = recommendationFixture(t, root);
+	const terminal = [];
+	const answers = [
+		'focus on Jev workflow',
+		'alternative',
+		'',
+		'tools/example.mjs',
+		inputs.scope,
+		inputs.exclusions,
+		inputs.acceptance,
+		inputs.verification,
+		'no',
+		'no',
+		'export'
+	];
+	await runIssueRecommendation({
+		repository: root,
+		signal: new AbortController().signal,
+		question: async () => {
+			assert.ok(answers.length);
+			return answers.shift();
+		},
+		print: (message) => terminal.push(message),
+		withTerminal: () => assert.fail('Recommendation review must not launch Codex.')
+	});
+	assert.deepEqual(answers, []);
+	assert.deepEqual(
+		calls().map((args) => args.slice(0, 2)),
+		[
+			['issue', 'list'],
+			['api', 'graphql']
+		]
+	);
+	assert.match(calls()[1][3], /issue\(number: 15\).*comments\(last: 5\)/u);
+	const recommendations = terminal.filter((line) => line.startsWith('Recommended'));
+	assert.match(recommendations[0], /^Recommended #14/u);
+	assert.match(recommendations[1], /^Recommended #12/u);
+	assert.ok(terminal.some((line) => line.startsWith('#15') && line.includes('blocker')));
+	assert.ok(
+		terminal.some(
+			(line) => line.startsWith('#16') && line.includes('Milestone or historical context')
+		)
+	);
+	const draft = terminal.find((line) => line.startsWith('# FliHub development assignment'));
+	assert.match(draft, /Issue #14: Update visible form button spacing/u);
+	assert.match(draft, /Operator refinement: "focus on Jev workflow"/u);
+	assert.match(draft, /## Reviewed GitHub issue evidence/u);
+	assert.match(draft, /README\.md:3/u);
+	assert.match(draft, /docs\/INTELLIGENCE-ROADMAP\.md:4.*Possible prerequisite/u);
+	assert.match(draft, /tools\/form-button\.mjs:1/u);
+	assert.match(draft, /node --test 'tests\/form-button\.test\.mjs'/u);
+	assert.match(draft, /https:\/\/github\.com\/FLI-Golf\/FliHub-3\/issues\/14/u);
+	assert.match(terminal.at(-1), /Export requires approval of the current exact text/u);
+});
+
+test('issue recommendation preserves partial evidence and permits cancellation when GitHub fails', async (t) => {
+	for (const failure of ['list', 'details']) {
+		await t.test(failure, async (t) => {
+			const { root } = fixture(t);
+			const calls = recommendationFixture(t, root, failure);
+			const terminal = [];
+			let questions = 0;
+			await runIssueRecommendation({
+				signal: new AbortController().signal,
+				question: async () => {
+					questions++;
+					return '';
+				},
+				print: (message) => terminal.push(message)
+			});
+			assert.equal(questions, 1);
+			assert.equal(calls().length, failure === 'list' ? 1 : 2);
+			assert.ok(terminal.some((line) => line.includes('Readiness is unclear')));
+			assert.ok(!terminal.some((line) => line.startsWith('Recommended')));
+			assert.equal(
+				terminal.some((line) => line.includes('Inventory only')),
+				failure === 'details'
+			);
+		});
+	}
+});
+
+for (const hasRoadmap of [true, false]) {
+	test(`#106 read-only handoff preserves refinement and grounds citations (roadmap: ${hasRoadmap})`, async (t) => {
+		const { root, git } = fixture(t);
+		writeFileSync(
+			join(root, 'docs/FUNDING-ROADMAP.md'),
+			hasRoadmap
+				? '# Funding\n\n1. Review financial integration for commerce before payment activation.\n'
+				: '# Funding\n\n- Review Jev console workflow.\n'
+		);
+		writeFileSync(join(root, 'tools/commerce.mjs'), '// Financial integration for commerce.\n');
+		mkdirSync(join(root, 'tests'));
+		writeFileSync(
+			join(root, 'tests/jev.test.mjs'),
+			'// Verify Jev console workflow and exact roadmap entry.\n'
+		);
+		git('add', '.');
+		git(
+			'-c',
+			'user.name=Fixture',
+			'-c',
+			'user.email=fixture@example.test',
+			'commit',
+			'-qm',
+			'Commerce research fixture'
+		);
+		const calls = recommendationFixture(t, root, undefined, true);
+		const refinement =
+			'For #106, do a read-only review of the selected issue and its requested scope. Check the relevant committed documentation and cite the exact roadmap entry that supports it.';
+		const answers = [
+			refinement,
+			'recommend',
+			'',
+			'Review commerce evidence',
+			'No code changes',
+			'Cite relevant evidence',
+			'',
+			'approve draft',
+			hasRoadmap ? '2' : ''
+		];
+		const output = [];
+		await runIssueRecommendation({
+			repository: root,
+			signal: new AbortController().signal,
+			question: async (prompt) => {
+				assert.doesNotMatch(prompt, /Scope paths|local commit|push in scope/u);
+				assert.ok(answers.length, prompt);
+				const answer = answers.shift();
+				return answer === 'approve draft'
+					? approvalFor({
+							text: output.find((line) => line.startsWith('# FliHub development assignment'))
+						})
+					: answer;
+			},
+			print: (line) => output.push(line),
+			withTerminal: () => assert.fail('Read-only walkthrough must not launch Codex.')
+		});
+		assert.deepEqual(answers, []);
+		assert.equal(calls().length, 2);
+		assert.ok(output.some((line) => line.startsWith('Recommended #98')));
+		assert.ok(output.some((line) => line.startsWith('Requested #106')));
+		const draft = output.find((line) => line.startsWith('# FliHub development assignment'));
+		assert.match(draft, /Issue #106/u);
+		assert.ok(draft.includes(JSON.stringify(refinement)));
+		assert.match(draft, /tools\/commerce\.mjs:1/u);
+		if (hasRoadmap) assert.match(draft, /docs\/FUNDING-ROADMAP\.md:3/u);
+		else assert.match(draft, /No relevant roadmap entry found/u);
+		assert.match(draft, /No focused check found/u);
+		assert.match(draft, /Paths: None \(read-only review\)/u);
+		assert.doesNotMatch(draft, /Proposed edit paths|jev\.test\.mjs|node --test/u);
+		assert.ok(!output.some((line) => line.startsWith('Exported assignment')));
+		assert.ok(output.some((line) => line.includes('Codex usage status: Unknown')));
+		const handoff = output.find((line) => line.startsWith('Manual handoff'));
+		if (hasRoadmap) {
+			assert.ok(handoff.includes(draft + '--- End exact approved assignment ---'));
+		} else {
+			assert.equal(handoff, undefined);
+		}
+	});
+}

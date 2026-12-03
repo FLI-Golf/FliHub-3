@@ -265,12 +265,23 @@ function saveImport(draft) {
 	return path;
 }
 
-export async function runCompletionReportImport({ question, print, signal }) {
+export async function runCompletionReportImport({
+	question,
+	print,
+	signal,
+	assignmentId: selectedId,
+	expectedAssignmentSha256
+}) {
 	try {
-		const id = (await question('Exported assignment ID (Enter cancels): ')).trim();
+		const id = selectedId ?? (await question('Exported assignment ID (Enter cancels): ')).trim();
 		if (!id || signal.aborted) return;
 		if (!assignmentId.test(id)) throw new Error('Enter a valid assignment ID, without a path.');
 		const draft = prepareImport(id);
+		if (expectedAssignmentSha256 && draft.reference.sha256 !== expectedAssignmentSha256) {
+			throw new Error(
+				'The assignment export changed. Review the matching export before importing.'
+			);
+		}
 		print('Reported outcomes — unverified worker claims');
 		print(`Assignment: ${id}\nReport source: ${draft.sourcePath}\nSHA-256: ${draft.sha256}`);
 		print(

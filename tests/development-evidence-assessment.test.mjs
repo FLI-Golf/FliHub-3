@@ -13,7 +13,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { prepareAssignment } from '../tools/development/assignment-builder.mjs';
+import {
+	prepareAssignment,
+	runAssignmentBuilder
+} from '../tools/development/assignment-builder.mjs';
 import { hash, runCompletionReportImport } from '../tools/development/completion-report.mjs';
 import {
 	assessCompletionEvidence,
@@ -22,7 +25,7 @@ import {
 
 const signal = () => new AbortController().signal;
 
-function fixture(t) {
+function fixture(t, { readOnly = false } = {}) {
 	const root = mkdtempSync(join(tmpdir(), 'flihub-evidence-test-'));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const git = (...args) =>
@@ -36,22 +39,26 @@ function fixture(t) {
 	git('add', '.');
 	git('commit', '-qm', 'Start');
 	const start = git('rev-parse', 'HEAD');
-	const assignment = prepareAssignment(root, {
+	const plan = {
 		kind: 'custom',
 		objective: 'Assess fixture evidence',
-		paths: ['docs'],
-		scope: 'Edit docs.',
+		...(readOnly ? { issueEvidence: 'Synthetic issue.', refinement: 'Read-only review.' } : {}),
+		paths: readOnly ? [] : ['docs'],
+		scope: readOnly ? 'Review docs.' : 'Edit docs.',
 		exclusions: 'Application files.',
 		acceptance: 'Tests pass.',
 		verification: 'Record verification.',
-		commit: true,
+		commit: !readOnly,
 		push: false
-	});
+	};
+	const paths = [];
+	t.after(() => paths.forEach((path) => rmSync(path, { force: true })));
+	if (readOnly) return { root, git, start, paths, plan };
+	const assignment = prepareAssignment(root, plan);
 	const assignmentPath = `/tmp/flihub-development-assignment-${assignment.id}.txt`;
 	const reportPath = `/tmp/flihub-development-assignment-${assignment.id}-report.txt`;
-	const paths = [assignmentPath, reportPath];
-	t.after(() => paths.forEach((path) => rmSync(path, { force: true })));
 	writeFileSync(assignmentPath, assignment.text, { flag: 'wx' });
+	paths.push(assignmentPath, reportPath);
 	return { root, git, start, assignment, assignmentPath, reportPath, paths };
 }
 
@@ -116,6 +123,69 @@ function commitChange(f, outside = false) {
 function finding(assessment, subject) {
 	return assessment.findings.find((item) => item.subject === subject);
 }
+
+test('exports, imports and assesses a read-only assignment with empty edit scope', async (t) => {
+	const f = fixture(t, { readOnly: true });
+	let approval;
+	const messages = [];
+	let exportedPath;
+	await runAssignmentBuilder({
+		repository: f.root,
+		initialObjective: f.plan,
+		signal: signal(),
+		question: async (prompt) => {
+			if (prompt.startsWith('Enter copy')) return approval;
+			if (prompt.startsWith('Exact text approved')) return 'export';
+			assert.match(prompt, /Enter keeps previous/u);
+			return '';
+		},
+		print: (message) => {
+			messages.push(message);
+			const prefix = 'To approve the exact assignment text above, enter: ';
+			if (message.startsWith(prefix)) approval = message.slice(prefix.length);
+			const path =
+				/^Exported assignment: (\/tmp\/flihub-development-assignment-[a-f0-9]{20}\.txt)$/mu.exec(
+					message
+				)?.[1];
+			if (path) {
+				exportedPath = path;
+				f.paths.push(path);
+			}
+		}
+	});
+	assert.ok(exportedPath, messages.at(-1));
+	const exported = readFileSync(exportedPath, 'utf8');
+	assert.equal(approval, `approve ${hash(exported)}`);
+	assert.match(exported, /^Paths: None \(read-only review\)$/mu);
+	const id = /^Assignment ID: ([a-f0-9]{20})$/mu.exec(exported)[1];
+	f.assignment = { id, text: exported };
+	f.reportPath = `/tmp/flihub-development-assignment-${id}-report.txt`;
+	f.paths.push(f.reportPath);
+	const { input } = await ingest(f, { end: f.start, files: 'None.', incomplete: 'None.' });
+	const result = assessCompletionEvidence(input);
+	assert.deepEqual(result.scope.paths, []);
+	assert.deepEqual(finding(result, 'Actual changed files').detail, []);
+	assert.equal(finding(result, 'Declared path scope').status, 'verified');
+	assert.equal(finding(result, 'Reported file inventory').status, 'verified');
+	assert.equal(result.readyForCompletionReview, true);
+	assert.equal(result.completionAcceptance, 'pending');
+
+	const changed = await ingest(f, { end: commitChange(f), incomplete: 'None.' });
+	const changedResult = assessCompletionEvidence(changed.input);
+	assert.equal(finding(changedResult, 'Declared path scope').status, 'out-of-scope');
+	assert.equal(changedResult.readyForCompletionReview, false);
+});
+
+test('rejects missing, malformed and contradictory path declarations', async (t) => {
+	for (const paths of ['', 'Paths: []', 'Paths: None', 'Paths: None (read-only review)']) {
+		const f = fixture(t);
+		// The editable fixture declares that a local commit is in scope.
+		f.assignment.text = f.assignment.text.replace(/^Paths: "docs"$/mu, paths);
+		writeFileSync(f.assignmentPath, f.assignment.text);
+		const { input } = await ingest(f, { end: f.start, files: 'None.' });
+		assert.throws(() => assessCompletionEvidence(input), /scope or requirements are malformed/);
+	}
+});
 
 test('matches source bytes and verifies net changes deterministically without accepting worker claims', async (t) => {
 	const f = fixture(t);

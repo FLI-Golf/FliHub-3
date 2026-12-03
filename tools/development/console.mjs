@@ -1,6 +1,7 @@
 import { runEvidenceAssessment } from './evidence-assessment.mjs';
 import { runCompletionReportImport } from './completion-report.mjs';
 import { runAssignmentBuilder } from './assignment-builder.mjs';
+import { runIssueRecommendation } from './issue-recommendation.mjs';
 import { runPilotConsole } from './pilot-console.mjs';
 import { engineeringFiles } from '../intelligence/orchestration/contracts.ts';
 import { engineeringWorker } from '../intelligence/engineering/worker.ts';
@@ -22,6 +23,23 @@ if (!process.stdin.isTTY) {
 } else {
 	const io = createInterface({ input: process.stdin, output: process.stdout });
 	let active;
+	const withTerminal = process.stdout.isTTY
+		? async (runChild) => {
+				const raw = process.stdin.isRaw;
+				io.pause();
+				if (raw) process.stdin.setRawMode(false);
+				// The foreground child handles terminal interrupts until it returns.
+				const childOwnsInterrupt = () => {};
+				process.on('SIGINT', childOwnsInterrupt);
+				try {
+					return await runChild();
+				} finally {
+					process.off('SIGINT', childOwnsInterrupt);
+					process.stdin.setRawMode(raw);
+					io.resume();
+				}
+			}
+		: undefined;
 	io.on('SIGINT', () => {
 		if (active) active.abort();
 		else io.close();
@@ -51,7 +69,7 @@ if (!process.stdin.isTTY) {
 		while (true) {
 			const action = (
 				await io.question(
-					'\n1 New objective  2 Inspect or control  3 History  4 Usage  5 Exit  6 Isolated engineering exercise  7 Offline FliHub pilot  8 Development Assignment Builder  9 Import completion report  10 Assess completion evidence\n> '
+					'\n1 New objective  2 Inspect or control  3 History  4 Usage  5 Exit  6 Isolated engineering exercise  7 Offline FliHub pilot  8 Development Assignment Builder  9 Import completion report  10 Assess completion evidence  11 What should we work on today?\n> '
 				)
 			).trim();
 			if (action === '5') break;
@@ -69,18 +87,20 @@ if (!process.stdin.isTTY) {
 				);
 				continue;
 			}
-			if (['8', '9', '10'].includes(action)) {
+			if (['8', '9', '10', '11'].includes(action)) {
 				active = new AbortController();
 				try {
 					const runConsole = {
 						8: runAssignmentBuilder,
 						9: runCompletionReportImport,
-						10: runEvidenceAssessment
+						10: runEvidenceAssessment,
+						11: runIssueRecommendation
 					}[action];
 					await runConsole({
 						question: (prompt) => io.question(prompt, { signal: active.signal }),
 						print: console.log,
 						repository: process.cwd(),
+						withTerminal,
 						signal: active.signal
 					});
 				} finally {

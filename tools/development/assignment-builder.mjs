@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
 import { publishPrivateArtifact, requireSafeTmp } from './private-artifacts.mjs';
 import { dirname, join } from 'node:path';
+import { formatResearch, researchRepository } from './assignment-research.mjs';
+import { offerInteractiveHandoff, printManualHandoff } from './interactive-codex.mjs';
 
 const repositoryId = 'FLI-Golf/FliHub-3';
 const roadmaps = [
@@ -46,7 +48,10 @@ export function inspectLocalGit(root, args) {
 			timeout: 3000
 		}
 	);
-	return { status: result.status, output: result.status === 0 ? result.stdout : '' };
+	return {
+		status: result.status,
+		output: result.status === 0 ? result.stdout : ''
+	};
 }
 
 function localPath(root, path, directory = false) {
@@ -205,17 +210,46 @@ export function normalizePaths(paths) {
 	].sort();
 }
 
+function isReadOnly(refinement = '') {
+	return /\bread[- ]only\b|\bno (?:repository |code |file |implementation )?(?:edits|changes)\b/iu.test(
+		refinement
+	);
+}
+
+function issueResearch(input) {
+	return input?.issueEvidence === undefined
+		? undefined
+		: {
+				title: input.issueTitle,
+				subject: input.issueSubject,
+				refinement: input.refinement
+			};
+}
+
 function normalizeInput(input) {
 	let objective;
 	if (input.kind === 'roadmap') {
 		objective = roadmapObjective;
 	} else if (input.kind === 'custom') {
-		objective = { title: line(input.objective, 'Custom objective'), source: 'Operator input' };
+		objective = {
+			title: line(input.objective, 'Custom objective'),
+			source: 'Operator input'
+		};
+		if (input.issueEvidence !== undefined) {
+			objective.source = 'Operator-selected GitHub issue recommendation';
+			objective.evidence = line(input.issueEvidence, 'Issue evidence', 2400);
+			if (input.refinement)
+				objective.refinement = line(input.refinement, 'Operator refinement', 16384);
+		}
 	} else {
 		throw new Error('Select a supported roadmap or custom objective.');
 	}
 	const paths = normalizePaths(input.paths);
-	if (!paths.length) throw new Error('At least one implementation scope path is required.');
+	const readOnly = isReadOnly(objective.refinement);
+	if (readOnly && (paths.length || input.commit || input.push))
+		throw new Error('Read-only assignments require empty edit scope and excluded Git writes.');
+	if (!readOnly && !paths.length)
+		throw new Error('At least one implementation scope path is required.');
 	if (typeof input.commit !== 'boolean' || typeof input.push !== 'boolean') {
 		throw new Error('Commit and push require independent yes or no declarations.');
 	}
@@ -231,11 +265,28 @@ function normalizeInput(input) {
 	};
 }
 
+export function researchAssignment(context, objective, issue) {
+	return researchRepository(
+		context,
+		line(objective, 'Custom objective'),
+		inspectLocalGit,
+		issue ? { ...issue, readOnly: isReadOnly(issue.refinement) } : undefined
+	);
+}
+
 export function prepareAssignment(directory, input) {
 	const plan = normalizeInput(input);
 	const context = discoverAssignmentContext(directory, plan.paths);
 	if (input.kind === 'roadmap' && context.roadmaps[0].state !== 'present') {
 		throw new Error('The registered objective roadmap is unavailable.');
+	}
+	if (input.kind === 'custom' && input.research === true) {
+		if (context.commit !== input.researchCommit)
+			throw new Error(
+				'Repository checkpoint changed. Restart the assignment to review research again.'
+			);
+		const research = researchAssignment(context, plan.objective.title, issueResearch(input));
+		if (research) plan.research = formatResearch(research);
 	}
 	const version = 1;
 	const id = digest(JSON.stringify({ version, plan, context })).slice(0, 20);
@@ -254,7 +305,20 @@ Merge, deploy, paid provider use, privileged operations, database reset, live Je
 
 ## Development objective
 Source: ${plan.objective.source}
-Objective: ${quote(plan.objective.title)}
+Objective: ${quote(plan.objective.title)}${
+		plan.objective.refinement
+			? `
+Operator refinement: ${quote(plan.objective.refinement)}`
+			: ''
+	}${
+		plan.objective.evidence
+			? `
+
+## Reviewed GitHub issue evidence
+Advisory context supplied at selection time. Recheck issue facts and roadmap gates before implementation.
+${quote(plan.objective.evidence)}`
+			: ''
+	}
 
 ## Observed repository context and expected checkpoint
 Repository: ${context.repository} (local origin configuration)
@@ -272,10 +336,18 @@ ${listed(context.instructions)}
 Read applicable files before implementation. Check instruction scope again if work expands. Keep scope inside this repository and verify paths before editing. User and environment instructions may also apply.
 
 ## Relevant roadmaps
-${listed(context.roadmaps)}
+${listed(context.roadmaps)}${
+		plan.research
+			? `
+
+## Reviewed local research
+Committed source at ${context.commit}. Findings are advisory and do not authorize edits.
+${plan.research}`
+			: ''
+	}
 
 ## Implementation scope
-Paths: ${plan.paths.map(quote).join(', ')}
+Paths: ${plan.paths.length ? plan.paths.map(quote).join(', ') : 'None (read-only review)'}
 Scope: ${quote(plan.scope)}
 
 ## Additional exclusions
@@ -317,61 +389,128 @@ function exportAssignment(draft) {
 				cause: error
 			});
 		}
-		throw new Error('Could not safely export the assignment.', { cause: error });
+		throw new Error('Could not safely export the assignment.', {
+			cause: error
+		});
 	}
 	return destination;
 }
 
-async function assignmentInputs(question, kind, previous) {
+async function assignmentInputs(question, print, kind, previous, context) {
 	const field = async (prompt, saved) => {
 		if (saved === undefined) return question(`${prompt}: `);
 		const answer = await question(`${prompt}: [Enter keeps previous] `);
 		return answer.trim() ? answer : saved;
 	};
+	const objective =
+		kind === 'custom'
+			? await field('Custom development objective', previous?.objective)
+			: undefined;
+	const fromIssue = kind === 'custom' && previous?.issueEvidence !== undefined;
+	const readOnly = fromIssue && isReadOnly(previous.refinement);
+	if (fromIssue) print('Checking committed README, roadmaps, source and focused tests.');
+	let research;
+	if (
+		kind === 'custom' &&
+		(fromIssue ||
+			(
+				await question('Enter research to search committed source, or Enter for manual scope: ')
+			).trim() === 'research')
+	) {
+		try {
+			research = researchAssignment(
+				context,
+				objective,
+				fromIssue ? issueResearch(previous) : undefined
+			);
+			print(
+				research
+					? formatResearch(research)
+					: 'No relevant committed source found. Enter scope paths manually.'
+			);
+		} catch {
+			print('Local research is unavailable. Enter scope paths manually.');
+		}
+	}
+	const pathPrompt = research?.paths.length
+		? 'Scope paths (comma-separated, or use proposed)'
+		: 'Scope paths (comma-separated)';
+	const pathInput = readOnly ? '' : await field(pathPrompt, previous?.paths?.join(','));
 	return {
 		kind,
-		objective:
-			kind === 'custom'
-				? await field('Custom development objective', previous?.objective)
-				: undefined,
-		paths: (await field('Scope paths (comma-separated)', previous?.paths.join(','))).split(','),
+		objective,
+		...(fromIssue
+			? {
+					issueEvidence: previous.issueEvidence,
+					issueTitle: previous.issueTitle,
+					issueSubject: previous.issueSubject,
+					refinement: previous.refinement
+				}
+			: {}),
+		...(research ? { research: true, researchCommit: context.commit } : {}),
+		paths: readOnly
+			? []
+			: research?.paths.length && pathInput.trim() === 'use proposed'
+				? research.paths
+				: pathInput.split(','),
 		scope: await field('Implementation scope', previous?.scope),
 		exclusions: await field(
 			'Additional exclusions (enter none if applicable)',
 			previous?.exclusions
 		),
 		acceptance: await field('Acceptance requirements', previous?.acceptance),
-		verification: await field('Required verification', previous?.verification),
-		commit: await declaration(question, 'Is a local commit in scope', previous?.commit),
-		push: await declaration(question, 'Is a push in scope', previous?.push)
+		verification: await field(
+			'Required verification',
+			previous?.verification ??
+				(readOnly
+					? 'Review the committed evidence and any reported gaps against the operator refinement.'
+					: research?.paths.some((path) => path.startsWith('tests/')) && fromIssue
+						? research.check
+						: undefined)
+		),
+		commit:
+			!readOnly && (await declaration(question, 'Is a local commit in scope', previous?.commit)),
+		push: !readOnly && (await declaration(question, 'Is a push in scope', previous?.push))
 	};
 }
 
-export async function runAssignmentBuilder({ question, print, repository, signal }) {
-	let previous;
+export async function runAssignmentBuilder({
+	question,
+	print,
+	repository,
+	signal,
+	withTerminal,
+	launch,
+	initialObjective
+}) {
+	let previous = initialObjective;
 	while (!signal.aborted) {
 		try {
 			const context = discoverAssignmentContext(repository);
 			print(
 				`${context.repository} | ${context.branch} | ${context.commit} | ${context.worktree}\nLocal tracking: ${context.tracking}. Live remote state unverified.`
 			);
-			const selection = (
-				await question(
-					`1 Custom objective  2 Roadmap milestone 3: ${roadmapObjective.title}  Enter Cancel\n> `
-				)
-			).trim();
+			const selection = initialObjective
+				? '1'
+				: (
+						await question(
+							`1 Custom objective  2 Roadmap milestone 3: ${roadmapObjective.title}  Enter Cancel\n> `
+						)
+					).trim();
 			if (!selection || signal.aborted) return;
 			if (selection !== '1' && selection !== '2') throw new Error('Select 1 or 2.');
 			previous = await assignmentInputs(
 				question,
+				print,
 				selection === '1' ? 'custom' : 'roadmap',
-				previous
+				previous,
+				context
 			);
 			const draft = prepareAssignment(repository, previous);
 			if (signal.aborted) return;
 			print(draft.text);
 			const approval = `approve ${digest(draft.text)}`;
-			print(`To approve the exact text above for export, enter: ${approval}`);
+			print(`To approve the exact assignment text above, enter: ${approval}`);
 			let action = (
 				await question(
 					'Enter copy to display the reviewed assignment, revise to edit inputs, the exact approval above, or Enter to cancel: '
@@ -380,13 +519,29 @@ export async function runAssignmentBuilder({ question, print, repository, signal
 			if (signal.aborted) return;
 			const approved = action === approval;
 			if (approved) {
+				print(
+					'Codex usage status: Unknown\n' +
+						'1  Launch Codex with the approved assignment\n' +
+						'2  Prepare a manual handoff\n' +
+						'Enter  Cancel'
+				);
 				action = (
-					await question('Exact text approved. Enter export, copy, revise, or Enter to cancel: ')
+					await question('Exact text approved. Choose 1 or 2, or enter export, copy, or revise: ')
 				).trim();
+				if (action === '1') {
+					if (!withTerminal) {
+						print('Interactive terminal unavailable. Prepare a manual handoff with option 2.');
+						return;
+					}
+					const confirmation = await question(
+						'Enter export to save the exact approved assignment and launch Codex, or Enter to cancel: '
+					);
+					if (confirmation.trim() !== 'export') return;
+				}
 			}
 			if (signal.aborted || !action) return;
 			if (action === 'revise') continue;
-			if (action !== 'copy' && !(approved && action === 'export')) {
+			if (action !== 'copy' && !(approved && ['1', '2', 'export'].includes(action))) {
 				print('Assignment action refused. Export requires approval of the current exact text.');
 				return;
 			}
@@ -397,9 +552,24 @@ export async function runAssignmentBuilder({ question, print, repository, signal
 			}
 			if (action === 'copy') {
 				print(draft.text);
+			} else if (action === '2') {
+				printManualHandoff(draft, print);
 			} else {
 				const path = exportAssignment(draft);
 				print(`Exported assignment: ${path}\nOpen in VS Code: code ${path}`);
+				if (action === '1') {
+					const observeContext = () => discoverAssignmentContext(repository, draft.paths);
+					await offerInteractiveHandoff({
+						draft,
+						path,
+						question,
+						print,
+						signal,
+						withTerminal,
+						launch,
+						observeContext
+					});
+				}
 			}
 			return;
 		} catch (error) {

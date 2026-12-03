@@ -73,13 +73,18 @@ function assignmentScope(text, context) {
 	const scope = /^## Implementation scope\nPaths: (.+)$/mu.exec(text)?.[1];
 	const requirements = /^## Acceptance requirements\n(".+")$/mu.exec(text)?.[1];
 	const verification = /^## Required verification\n(".+")$/mu.exec(text)?.[1];
+	const readOnly = scope === 'None (read-only review)';
 	try {
-		const declared = JSON.parse(`[${scope}]`);
+		const declared = readOnly ? [] : JSON.parse(`[${scope}]`);
 		const paths = normalizePaths(declared);
 		const acceptance = JSON.parse(requirements);
 		const requiredVerification = JSON.parse(verification);
 		if (
-			!paths.length ||
+			(readOnly
+				? !/^## Git authorization declarations\nLocal commit: Excluded\nPush: Excluded$/mu.test(
+						text
+					)
+				: !paths.length) ||
 			!isDeepStrictEqual(paths, declared) ||
 			typeof acceptance !== 'string' ||
 			typeof requiredVerification !== 'string' ||
