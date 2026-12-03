@@ -602,6 +602,18 @@ process.exit(0);
 	assert.match(prompt, /^Operator authorization for this interactive session/);
 	assert.ok(prompt.includes(approvalFor(draft).slice('approve '.length)));
 	assert.ok(prompt.endsWith(draft.text + '--- End exact approved assignment ---\n'));
+	assert.match(prompt, /\n## Changed files\nNone\.\n\n/u);
+	assert.match(prompt, /Use only the standalone line "None\." in that section/u);
+	assert.match(
+		prompt,
+		/Use "Incomplete work" and "Remaining work" only for unfinished requirements of the approved assignment\. Put "None\." in each section/u
+	);
+	assert.match(prompt, /optional follow-ups under "Completed work"/u);
+	assert.match(prompt, /out-of-scope limitations under "Security outcomes"/u);
+	assert.match(
+		prompt,
+		/skipped out-of-scope checks and why they were skipped under "Verification"/u
+	);
 	assert.ok(output.some((line) => line.includes(`Assignment: ${draft.id}\nWorktree: ${root}`)));
 	assert.ok(output.some((line) => line.includes('Codex usage status: Unknown')));
 	assert.ok(output.some((line) => line.startsWith('Running')));

@@ -369,6 +369,13 @@ Also run applicable repository-required checks and record exact commands, result
 ## Mandatory completion report
 Always save a complete report to ${report}, including when blocked. Include assignment ID and version, starting and ending checkpoints, changed files, completed and incomplete work, authorization and security outcomes, verification evidence, blockers and recommended next steps.
 Use the FliHub completion report format 1 documented in README.md for offline ingestion.
+If zero repository files changed, use this exact section (including for read-only assignments that produce a private report outside the repository):
+
+## Changed files
+None.
+
+Use only the standalone line "None." in that section when the inventory is empty.
+Use "Incomplete work" and "Remaining work" only for unfinished requirements of the approved assignment. Put "None." in each section when no assigned work remains. Record optional follow-ups under "Completed work", clearly labeled as optional, and out-of-scope limitations under "Security outcomes". Record skipped out-of-scope checks and why they were skipped under "Verification".
 After saving, automatically attempt to open it with:
 code ${report}
 If the editor launcher is unavailable, report the exact path and the same command for manual execution.
