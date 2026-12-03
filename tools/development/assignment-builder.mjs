@@ -173,7 +173,9 @@ export function discoverAssignmentContext(directory, paths = []) {
 	};
 }
 
-function line(value, name, max = 1200) {
+const maxFieldBytes = 1200;
+
+function line(value, name, max = maxFieldBytes) {
 	if (
 		typeof value !== 'string' ||
 		!value.trim() ||
@@ -403,8 +405,9 @@ function exportAssignment(draft) {
 	return destination;
 }
 
-async function assignmentInputs(question, print, kind, previous, context, signal) {
+async function assignmentInputs(question, print, kind, previous, context, signal, proposedDraft) {
 	const field = async (prompt, saved) => {
+		if (proposedDraft && saved !== undefined) return saved;
 		if (saved === undefined) return question(`${prompt}: `);
 		const answer = await question(`${prompt}: [Enter keeps previous] `);
 		return answer.trim() ? answer : saved;
@@ -439,9 +442,9 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 			print('Local research is unavailable. Enter scope paths manually.');
 		}
 	}
-	let paths = [];
-	if (!readOnly) {
-		const proposedPaths = research?.paths ?? [];
+	const proposedPaths = research?.paths ?? [];
+	let paths = proposedDraft && !readOnly ? proposedPaths : [];
+	if (!readOnly && !paths.length) {
 		const pathPrompt = proposedPaths.length
 			? 'Scope paths (comma-separated, or enter "proposed" to accept the proposed paths)'
 			: 'Scope paths (comma-separated)';
@@ -459,6 +462,23 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 		if (signal.aborted) return;
 		if (!paths.length) paths = pathInput.split(',');
 	}
+	let scope = previous?.scope;
+	let exclusions = previous?.exclusions;
+	if (proposedDraft) {
+		if (readOnly) {
+			scope =
+				Buffer.byteLength(previous.refinement) <= maxFieldBytes ? previous.refinement : undefined;
+		}
+		exclusions = [
+			readOnly
+				? 'Repository edits are excluded.'
+				: 'Changes outside the listed paths are excluded.',
+			'External writes, including GitHub writes, are excluded.',
+			exclusions
+		]
+			.filter(Boolean)
+			.join(' ');
+	}
 	return {
 		kind,
 		objective,
@@ -472,12 +492,15 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 			: {}),
 		...(research ? { research: true, researchCommit: context.commit } : {}),
 		paths,
-		scope: await field('Implementation scope', previous?.scope),
-		exclusions: await field(
-			'Additional exclusions (enter none if applicable)',
-			previous?.exclusions
+		scope: await field('Implementation scope', scope),
+		exclusions: await field('Additional exclusions (enter none if applicable)', exclusions),
+		acceptance: await field(
+			'Acceptance requirements',
+			previous?.acceptance ??
+				(proposedDraft && scope
+					? 'Complete the stated scope and record evidence for the required verification.'
+					: undefined)
 		),
-		acceptance: await field('Acceptance requirements', previous?.acceptance),
 		verification: await field(
 			'Required verification',
 			previous?.verification ??
@@ -488,8 +511,13 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 						: undefined)
 		),
 		commit:
-			!readOnly && (await declaration(question, 'Is a local commit in scope', previous?.commit)),
-		push: !readOnly && (await declaration(question, 'Is a push in scope', previous?.push))
+			!readOnly &&
+			!proposedDraft &&
+			(await declaration(question, 'Is a local commit in scope', previous?.commit)),
+		push:
+			!readOnly &&
+			!proposedDraft &&
+			(await declaration(question, 'Is a push in scope', previous?.push))
 	};
 }
 
@@ -500,7 +528,8 @@ export async function runAssignmentBuilder({
 	signal,
 	withTerminal,
 	launch,
-	initialObjective
+	initialObjective,
+	proposedDraft = false
 }) {
 	let previous = initialObjective;
 	while (!signal.aborted) {
@@ -524,8 +553,10 @@ export async function runAssignmentBuilder({
 				selection === '1' ? 'custom' : 'roadmap',
 				previous,
 				context,
-				signal
+				signal,
+				proposedDraft
 			);
+			proposedDraft = false;
 			if (!previous || signal.aborted) return;
 			const draft = prepareAssignment(repository, previous);
 			if (signal.aborted) return;

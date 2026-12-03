@@ -244,6 +244,26 @@ function evidenceLinks(issue) {
 	];
 }
 
+function draftIssueFields(issue) {
+	const sections = new Map(
+		[...(issue.body ?? '').matchAll(/^#{2,6} ([^\n]+)\n([\s\S]*?)(?=^#{1,6} |(?![\s\S]))/gmu)].map(
+			([, heading, text]) => [clean(heading).toLowerCase(), clean(text, 1001)]
+		)
+	);
+	const section = (...headings) => {
+		const text = headings.map((heading) => sections.get(heading)).find(Boolean);
+		return text && Buffer.byteLength(text) <= 1000 ? text : undefined;
+	};
+	return {
+		scope:
+			section('implementation scope', 'scope') ??
+			(issue.tier === 0 ? clean(issue.task) || undefined : undefined),
+		exclusions: section('additional exclusions', 'exclusions', 'out of scope'),
+		acceptance: section('acceptance requirements', 'acceptance criteria'),
+		verification: section('required verification', 'verification')
+	};
+}
+
 export async function runIssueRecommendation({ question, print, signal, ...builderOptions }) {
 	try {
 		print('Reading open FliHub issues and recent comments for up to eight candidates.');
@@ -278,7 +298,7 @@ export async function runIssueRecommendation({ question, print, signal, ...build
 			}
 			const answer = (
 				await question(
-					'Enter an issue number, recommend, alternative, a short refinement, manual, or Enter to cancel: '
+					'Enter an issue number, recommend, or alternative for the builder. Enter draft recommend, draft alternative, or draft <issue number> for a proposed preview. Enter a short refinement, manual, or Enter to cancel: '
 				)
 			).trim();
 			if (!answer || signal.aborted) return;
@@ -289,12 +309,14 @@ export async function runIssueRecommendation({ question, print, signal, ...build
 					print,
 					signal
 				});
+			const draftSelection = /^draft\s+(recommend|alternative|#?\d+)$/u.exec(answer);
+			const selection = draftSelection?.[1] ?? answer;
 			const issue =
-				answer === 'recommend'
+				selection === 'recommend'
 					? preferred
-					: answer === 'alternative'
+					: selection === 'alternative'
 						? alternative
-						: ranked.find((candidate) => String(candidate.number) === answer.replace(/^#/u, ''));
+						: ranked.find((candidate) => String(candidate.number) === selection.replace(/^#/u, ''));
 			if (issue) {
 				const task = /[.!?]$/u.test(issue.next) ? issue.next : issue.next + '.';
 				const objective = `Issue #${issue.number}: ${task}`;
@@ -312,7 +334,9 @@ export async function runIssueRecommendation({ question, print, signal, ...build
 					question,
 					print,
 					signal,
+					proposedDraft: Boolean(draftSelection),
 					initialObjective: {
+						...(draftSelection ? draftIssueFields(issue) : {}),
 						objective,
 						issueEvidence,
 						issueTitle: issue.title,
@@ -326,7 +350,11 @@ export async function runIssueRecommendation({ question, print, signal, ...build
 					}
 				});
 			}
-			if (/^#?\d+$/u.test(answer) || ['recommend', 'alternative'].includes(answer)) {
+			if (
+				draftSelection ||
+				/^#?\d+$/u.test(answer) ||
+				['recommend', 'alternative'].includes(answer)
+			) {
 				print('That selection is unavailable.');
 				continue;
 			}

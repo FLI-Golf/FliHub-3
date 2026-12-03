@@ -768,7 +768,7 @@ if (args[0] === 'issue' && args[1] === 'list' && args.includes('open')) {
 				})
 			: 'null'
 	} ?? {
-		i12: {state:'OPEN', body:'- [ ] Clarify Jev advisory approval prompts', comments:{nodes:[]}},
+		i12: {state:'OPEN', body:'- [ ] Clarify Jev advisory approval prompts\\n\\n## Exclusions\\nKeep worker dispatch out of scope.\\n\\n## Acceptance criteria\\nShow the exact approval text.', comments:{nodes:[]}},
 		i14: {state:'OPEN', body:'- [ ] Update visible form button spacing', comments:{nodes:[]}},
 		i15: {state:'OPEN', body:'- [ ] Add the UI widget', comments:{nodes:[{
 			body:'Currently blocked until the owner accepts the foundation.',
@@ -865,6 +865,88 @@ test('issue recommendation batches reads, refines its ranking and transfers to e
 	assert.match(draft, /node --test 'tests\/form-button\.test\.mjs'/u);
 	assert.match(draft, /https:\/\/github\.com\/FLI-Golf\/FliHub-3\/issues\/14/u);
 	assert.match(terminal.at(-1), /Export requires approval of the current exact text/u);
+});
+
+test('option 11 proposed draft opens an editable preview and prompts for missing inputs', async (t) => {
+	const { root, git } = fixture(t);
+	writeFileSync(join(root, 'tools/form-button.mjs'), 'export const formButtonSpacing = 8;');
+	mkdirSync(join(root, 'tests'));
+	writeFileSync(join(root, 'tests/form-button.test.mjs'), '// Covers form button spacing.');
+	git('add', '.');
+	git(
+		'-c',
+		'user.name=Fixture',
+		'-c',
+		'user.email=fixture@example.test',
+		'commit',
+		'-qm',
+		'Draft fixture'
+	);
+	const calls = recommendationFixture(t, root);
+	const runDraft = async (selection, respond) => {
+		const answers = ['focus on form button spacing', selection];
+		const output = [];
+		const previews = [];
+		await runIssueRecommendation({
+			repository: root,
+			signal: new AbortController().signal,
+			question: async (prompt) => (answers.length ? answers.shift() : respond(prompt, previews)),
+			print: (line) => {
+				output.push(line);
+				if (line.startsWith('# FliHub development assignment')) previews.push(line);
+			},
+			withTerminal: () => assert.fail('Preview must not launch Codex.')
+		});
+		assert.ok(!output.some((line) => line.startsWith('Exported assignment')));
+		for (const text of previews) {
+			const id = /^Assignment ID: ([a-f0-9]{20})$/mu.exec(text)[1];
+			assert.equal(existsSync(`/tmp/flihub-development-assignment-${id}.txt`), false);
+		}
+		return { output, previews };
+	};
+
+	const revisedScope = 'Adjust spacing only on the primary form button.';
+	const { previews, output } = await runDraft('draft 14', (prompt, drafts) => {
+		assert.ok(drafts.length, `Unexpected input before the proposed preview: ${prompt}`);
+		if (prompt.startsWith('Enter copy')) {
+			return drafts.length === 1 ? 'revise' : approvalFor({ text: drafts[0] });
+		}
+		assert.equal(drafts.length, 1);
+		return prompt.startsWith('Implementation scope:') ? revisedScope : '';
+	});
+	assert.equal(previews.length, 2);
+	assert.match(previews[0], /Paths: "tests\/form-button\.test\.mjs", "tools\/form-button\.mjs"/u);
+	assert.match(previews[0], /Scope: "Update visible form button spacing"/u);
+	assert.match(previews[0], /External writes, including GitHub writes, are excluded/u);
+	assert.match(previews[0], /Local commit: Excluded\nPush: Excluded/u);
+	assert.match(previews[0], /Complete the stated scope and record evidence/u);
+	assert.match(
+		previews[0],
+		/## Required verification\n"node --test 'tests\/form-button\.test\.mjs'"/u
+	);
+	assert.ok(previews[1].includes(`Scope: ${JSON.stringify(revisedScope)}`));
+	assert.match(output.at(-1), /Export requires approval of the current exact text/u);
+
+	const prompted = [];
+	const missing = await runDraft('draft 12', (prompt) => {
+		prompted.push(prompt);
+		if (prompt.startsWith('Scope paths')) return 'tools/example.mjs';
+		if (prompt.startsWith('Required verification')) return 'Review the Jev workflow fixture.';
+		if (prompt.startsWith('Enter copy')) return '';
+		assert.fail(`Unexpected prompt: ${prompt}`);
+	});
+	assert.equal(missing.previews.length, 1);
+	assert.ok(prompted.some((prompt) => prompt.startsWith('Required verification')));
+	assert.match(missing.previews[0], /Keep worker dispatch out of scope\./u);
+	assert.match(
+		missing.previews[0],
+		/## Acceptance requirements\n"Show the exact approval text\."/u
+	);
+	assert.match(
+		missing.previews[0],
+		/## Required verification\n"Review the Jev workflow fixture\."/u
+	);
+	assert.equal(calls().length, 4);
 });
 
 test('issue recommendation preserves partial evidence and permits cancellation when GitHub fails', async (t) => {
