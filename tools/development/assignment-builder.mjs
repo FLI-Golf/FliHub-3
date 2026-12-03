@@ -403,7 +403,7 @@ function exportAssignment(draft) {
 	return destination;
 }
 
-async function assignmentInputs(question, print, kind, previous, context) {
+async function assignmentInputs(question, print, kind, previous, context, signal) {
 	const field = async (prompt, saved) => {
 		if (saved === undefined) return question(`${prompt}: `);
 		const answer = await question(`${prompt}: [Enter keeps previous] `);
@@ -439,10 +439,26 @@ async function assignmentInputs(question, print, kind, previous, context) {
 			print('Local research is unavailable. Enter scope paths manually.');
 		}
 	}
-	const pathPrompt = research?.paths.length
-		? 'Scope paths (comma-separated, or use proposed)'
-		: 'Scope paths (comma-separated)';
-	const pathInput = readOnly ? '' : await field(pathPrompt, previous?.paths?.join(','));
+	let paths = [];
+	if (!readOnly) {
+		const proposedPaths = research?.paths ?? [];
+		const pathPrompt = proposedPaths.length
+			? 'Scope paths (comma-separated, or enter "proposed" to accept the proposed paths)'
+			: 'Scope paths (comma-separated)';
+		let pathInput = await field(pathPrompt, previous?.paths?.join(','));
+		while (!signal.aborted && ['proposed', 'use proposed'].includes(pathInput.trim())) {
+			if (proposedPaths.length) {
+				paths = proposedPaths;
+				break;
+			}
+			pathInput = await question(
+				'No proposed paths are available. Enter explicit scope paths (comma-separated), or Enter to cancel: '
+			);
+			if (!pathInput.trim()) return;
+		}
+		if (signal.aborted) return;
+		if (!paths.length) paths = pathInput.split(',');
+	}
 	return {
 		kind,
 		objective,
@@ -455,11 +471,7 @@ async function assignmentInputs(question, print, kind, previous, context) {
 				}
 			: {}),
 		...(research ? { research: true, researchCommit: context.commit } : {}),
-		paths: readOnly
-			? []
-			: research?.paths.length && pathInput.trim() === 'use proposed'
-				? research.paths
-				: pathInput.split(','),
+		paths,
 		scope: await field('Implementation scope', previous?.scope),
 		exclusions: await field(
 			'Additional exclusions (enter none if applicable)',
@@ -511,8 +523,10 @@ export async function runAssignmentBuilder({
 				print,
 				selection === '1' ? 'custom' : 'roadmap',
 				previous,
-				context
+				context,
+				signal
 			);
+			if (!previous || signal.aborted) return;
 			const draft = prepareAssignment(repository, previous);
 			if (signal.aborted) return;
 			print(draft.text);

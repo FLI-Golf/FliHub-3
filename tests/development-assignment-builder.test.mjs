@@ -510,7 +510,7 @@ const fantasyPreview = fantasyEligibility();
 		'1',
 		objective,
 		'research',
-		'use proposed',
+		'proposed',
 		inputs.scope,
 		inputs.exclusions,
 		inputs.acceptance,
@@ -521,6 +521,29 @@ const fantasyPreview = fantasyEligibility();
 		'export'
 	]);
 	assert.equal(readFileSync(adoptedPath, 'utf8'), adopted.text);
+});
+
+test('builder asks for explicit paths when there is no proposal', async (t) => {
+	const { root } = fixture(t);
+	const prompts = [];
+	const capturePrompt = (prompt) => prompts.push(prompt);
+	const terminal = await reviewSession(
+		root,
+		[...replies.slice(0, 3), 'proposed', 'tools/example.mjs, README.md', ...replies.slice(4), ''],
+		capturePrompt
+	);
+	const draft = terminal.find((line) => line.startsWith('# FliHub development assignment'));
+	assert.match(draft, /## Implementation scope\nPaths: "README\.md", "tools\/example\.mjs"\n/u);
+	const cancelled = await reviewSession(
+		root,
+		[...replies.slice(0, 3), 'proposed', ''],
+		capturePrompt
+	);
+	assert.equal(
+		prompts.filter((prompt) => prompt.includes('No proposed paths are available')).length,
+		2
+	);
+	assert.ok(!cancelled.some((line) => line.startsWith('# FliHub development assignment')));
 });
 
 test('explicit interactive handoff sends the approved bytes and authorization to a local stub', async (t) => {
@@ -782,11 +805,12 @@ test('issue recommendation batches reads, refines its ranking and transfers to e
 	);
 	const calls = recommendationFixture(t, root);
 	const terminal = [];
+	const prompts = [];
 	const answers = [
 		'focus on Jev workflow',
 		'alternative',
 		'',
-		'tools/example.mjs',
+		'proposed',
 		inputs.scope,
 		inputs.exclusions,
 		inputs.acceptance,
@@ -798,7 +822,8 @@ test('issue recommendation batches reads, refines its ranking and transfers to e
 	await runIssueRecommendation({
 		repository: root,
 		signal: new AbortController().signal,
-		question: async () => {
+		question: async (prompt) => {
+			prompts.push(prompt);
 			assert.ok(answers.length);
 			return answers.shift();
 		},
@@ -830,6 +855,13 @@ test('issue recommendation batches reads, refines its ranking and transfers to e
 	assert.match(draft, /README\.md:3/u);
 	assert.match(draft, /docs\/INTELLIGENCE-ROADMAP\.md:4.*Possible prerequisite/u);
 	assert.match(draft, /tools\/form-button\.mjs:1/u);
+	assert.match(
+		draft,
+		/## Implementation scope\nPaths: "tests\/form-button\.test\.mjs", "tools\/form-button\.mjs"\n/u
+	);
+	assert.ok(
+		prompts.some((prompt) => prompt.includes('enter "proposed" to accept the proposed paths'))
+	);
 	assert.match(draft, /node --test 'tests\/form-button\.test\.mjs'/u);
 	assert.match(draft, /https:\/\/github\.com\/FLI-Golf\/FliHub-3\/issues\/14/u);
 	assert.match(terminal.at(-1), /Export requires approval of the current exact text/u);
