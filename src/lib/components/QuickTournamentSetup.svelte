@@ -1,16 +1,82 @@
+<script module lang="ts">
+	import {
+		normalizeTournamentDraftSelection,
+		type TournamentDraftRecord
+	} from '$lib/tournament-drafts';
+
+	export function savedTournamentDraft(form: unknown) {
+		if (!form || typeof form !== 'object' || !('draft' in form) || !form.draft) return null;
+		if (
+			('draftCreated' in form && form.draftCreated === true) ||
+			('draftUpdated' in form && form.draftUpdated === true)
+		) {
+			return form.draft as TournamentDraftRecord;
+		}
+		return null;
+	}
+
+	// PocketBase's fantasy creation rules allow 2–12 seats and require two
+	// distinct athletes of each division per approved participant.
+	const minimumFantasySeats = 2;
+	const maximumFantasySeats = 12;
+	const athletesPerDivisionPerSeat = 2;
+	const minimumDivisionSlots = minimumFantasySeats * athletesPerDivisionPerSeat;
+	const minimumAthleteSlots = minimumDivisionSlots * 2;
+
+	export function previewFantasyEligibility(input: Record<string, unknown>) {
+		let tournament;
+		try {
+			tournament = normalizeTournamentDraftSelection(input);
+		} catch (error) {
+			if (!(error instanceof Error)) throw error;
+			return { status: 'Incompatible', reason: error.message };
+		}
+
+		const { selection, plan } = tournament;
+		if (plan.plannedAthleteSlots < minimumAthleteSlots) {
+			return {
+				status: 'Incompatible',
+				reason: `This plan has ${plan.plannedAthleteSlots} athlete slots. The smallest fantasy draft needs ${minimumAthleteSlots} distinct athletes (${minimumDivisionSlots} MPO and ${minimumDivisionSlots} FPO) for ${minimumFantasySeats} seats.`
+			};
+		}
+
+		if (!selection.requireBalancedTeams) {
+			return {
+				status: 'Waiting on prerequisites',
+				reason: `Confirm the MPO and FPO lineup counts. Even a ${minimumFantasySeats}-seat draft needs at least ${minimumDivisionSlots} eligible athletes in each division.`
+			};
+		}
+
+		const supportedSeats = Math.min(
+			maximumFantasySeats,
+			Math.floor(selection.teamCount / athletesPerDivisionPerSeat)
+		);
+		return {
+			status: 'Supported',
+			reason: `If the planned balanced teams are filled and assigned to active event groups, their division mix can supply up to ${supportedSeats} fantasy seats.`
+		};
+	}
+</script>
+
 <script lang="ts">
-	import { CheckCircle2, Sparkles, UserRoundPlus, Users } from 'lucide-svelte';
+	import { untrack } from 'svelte';
+	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '$app/forms';
+	import { CheckCircle2, Crown, Sparkles, UserRoundPlus, Users } from 'lucide-svelte';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import {
 		TOURNAMENT_DRAFT_TEMPLATE,
 		buildTournamentDraftSentence,
-		type TournamentDraftRecord,
 		type TournamentDraftSelection
 	} from '$lib/tournament-drafts';
 
-	let { form, drafts = [] } = $props();
+	let {
+		form,
+		drafts = [],
+		onDraftSubmit
+	}: { form: unknown; drafts?: TournamentDraftRecord[]; onDraftSubmit?: SubmitFunction } = $props();
 
 	const defaultSelection: TournamentDraftSelection = {
 		template: TOURNAMENT_DRAFT_TEMPLATE,
@@ -18,39 +84,47 @@
 		athletesPerTeam: 2,
 		requireBalancedTeams: true,
 		groupTeams: true,
-		includePurse: false
+		includePurse: false,
+		includeFantasy: false
 	};
 	const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-	let draftsList = $derived(Array.isArray(drafts) ? (drafts as TournamentDraftRecord[]) : []);
-	let teamCount = $state(defaultSelection.teamCount);
-	let athletesPerTeam = $state(defaultSelection.athletesPerTeam);
-	let requireBalancedTeams = $state(defaultSelection.requireBalancedTeams);
-	let groupTeams = $state(defaultSelection.groupTeams);
-	let includePurse = $state(defaultSelection.includePurse);
-	let editingDraftId = $state<string | null>(null);
+	const savedDraft = $derived(savedTournamentDraft(form));
+	const draftsList = $derived.by(() => {
+		const records = Array.isArray(drafts) ? (drafts as TournamentDraftRecord[]) : [];
+		if (!savedDraft) return records;
+		if (records.some((draft) => draft.id === savedDraft.id)) {
+			return records.map((draft) => (draft.id === savedDraft.id ? savedDraft : draft));
+		}
+		return [savedDraft, ...records];
+	});
+	const initialDraft = untrack(() => savedDraft ?? draftsList[0]);
+	const initialSelection = initialDraft?.selection ?? defaultSelection;
+	let teamCount = $state(initialSelection.teamCount);
+	let athletesPerTeam = $state(initialSelection.athletesPerTeam);
+	let requireBalancedTeams = $state(initialSelection.requireBalancedTeams);
+	let groupTeams = $state(initialSelection.groupTeams);
+	let includePurse = $state(initialSelection.includePurse);
+	let includeFantasy = $state(initialSelection.includeFantasy);
+	let editingDraftId = $state<string | null>(initialDraft?.id ?? null);
+	let dismissedSave = $state.raw<TournamentDraftRecord | null>(null);
+	const confirmedDraft = $derived(savedDraft !== dismissedSave ? savedDraft : null);
 
 	const safeTeamCount = $derived(clamp(Number.isFinite(teamCount) ? teamCount : 12, 1, 64));
 	const safeAthletesPerTeam = $derived(
 		clamp(Number.isFinite(athletesPerTeam) ? athletesPerTeam : 2, 1, 12)
 	);
 	const plannedAthleteSlots = $derived(safeTeamCount * safeAthletesPerTeam);
-	const sentence = $derived.by(() =>
-		buildTournamentDraftSentence({
-			template: TOURNAMENT_DRAFT_TEMPLATE,
-			teamCount: safeTeamCount,
-			athletesPerTeam: safeAthletesPerTeam,
-			requireBalancedTeams,
-			groupTeams,
-			includePurse
-		})
-	);
-
-	const savedDraft = $derived.by(() => {
-		if (!form || typeof form !== 'object' || !('draft' in form)) return null;
-		const draft = form.draft;
-		return draft && typeof draft === 'object' ? (draft as TournamentDraftRecord) : null;
+	const selection = $derived({
+		template: TOURNAMENT_DRAFT_TEMPLATE,
+		teamCount: safeTeamCount,
+		athletesPerTeam: safeAthletesPerTeam,
+		requireBalancedTeams,
+		groupTeams,
+		includePurse
 	});
+	const sentence = $derived(buildTournamentDraftSentence(selection));
+	const fantasyPreview = $derived(includeFantasy ? previewFantasyEligibility(selection) : null);
 
 	function applyDraftSelection(draft: TournamentDraftRecord | null | undefined) {
 		if (!draft?.selection) return;
@@ -59,20 +133,24 @@
 		requireBalancedTeams = Boolean(draft.selection.requireBalancedTeams ?? true);
 		groupTeams = Boolean(draft.selection.groupTeams ?? true);
 		includePurse = Boolean(draft.selection.includePurse ?? false);
+		includeFantasy = draft.selection.includeFantasy ?? defaultSelection.includeFantasy;
 		editingDraftId = draft.id ?? null;
 	}
 
 	function openDraft(draft: TournamentDraftRecord) {
+		if (draft.id !== editingDraftId) dismissedSave = savedDraft;
 		applyDraftSelection(draft);
 	}
 
 	function resetDraftForm() {
+		dismissedSave = savedDraft;
 		editingDraftId = null;
 		teamCount = defaultSelection.teamCount;
 		athletesPerTeam = defaultSelection.athletesPerTeam;
 		requireBalancedTeams = defaultSelection.requireBalancedTeams;
 		groupTeams = defaultSelection.groupTeams;
 		includePurse = defaultSelection.includePurse;
+		includeFantasy = defaultSelection.includeFantasy;
 	}
 
 	$effect(() => {
@@ -80,7 +158,7 @@
 			applyDraftSelection(savedDraft);
 			return;
 		}
-		if (!editingDraftId && draftsList.length > 0) {
+		if (!untrack(() => editingDraftId) && draftsList.length > 0) {
 			const first = draftsList[0];
 			if (first?.selection) {
 				applyDraftSelection(first);
@@ -223,9 +301,32 @@
 		</div>
 	</div>
 
+	<fieldset class="mt-4 rounded-lg border border-amber-200 bg-white/75 px-3 pb-3">
+		<legend class="px-1 text-sm font-semibold">Fantasy preview</legend>
+		<label class="flex min-h-11 items-center gap-3 text-lg font-semibold">
+			<input type="checkbox" bind:checked={includeFantasy} class="size-4 accent-amber-700" />
+			<Crown class="size-5 shrink-0 text-amber-700" aria-hidden="true" />
+			Include fantasy
+		</label>
+		<div role="status" aria-atomic="true">
+			{#if fantasyPreview}
+				<div class="space-y-1 border-t border-amber-200 pt-2 text-sm">
+					<p class="font-semibold">{fantasyPreview.status}</p>
+					<p>{fantasyPreview.reason}</p>
+					<p>
+						Each fantasy participant drafts a roster of 2 MPO and 2 FPO athletes. Draft readiness
+						requires an eligible event, enough active group athletes in each division, and approval
+						for every seat in the fantasy league.
+					</p>
+				</div>
+			{/if}
+		</div>
+	</fieldset>
+
 	<form
 		method="POST"
 		action={editingDraftId ? '?/updateTournamentDraft' : '?/createTournamentDraft'}
+		use:enhance={onDraftSubmit}
 		class="mt-5"
 	>
 		{#if editingDraftId}
@@ -237,6 +338,7 @@
 		<input type="hidden" name="requireBalancedTeams" value={String(requireBalancedTeams)} />
 		<input type="hidden" name="groupTeams" value={String(groupTeams)} />
 		<input type="hidden" name="includePurse" value={String(includePurse)} />
+		<input type="hidden" name="includeFantasy" value={String(includeFantasy)} />
 		<input type="hidden" name="sentence" value={sentence} />
 		<Button type="submit" class="w-fit bg-amber-700 text-white hover:bg-amber-800">
 			<CheckCircle2 class="mr-2 size-4" aria-hidden="true" />
@@ -244,31 +346,31 @@
 		</Button>
 	</form>
 
-	{#if savedDraft}
+	{#if confirmedDraft}
 		<div class="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
-			<div class="flex items-center justify-between gap-3">
-				<h4 class="font-semibold">Saved draft</h4>
-				<Badge variant="secondary" class="border-emerald-300 bg-emerald-100 text-emerald-900">
-					Open
-				</Badge>
+			<div role="status" aria-atomic="true">
+				<h4 class="flex items-center gap-2 font-semibold">
+					<CheckCircle2 class="size-5 shrink-0" aria-hidden="true" />
+					Draft saved
+				</h4>
+				<p class="mt-2 text-sm leading-relaxed">{confirmedDraft.sentence}</p>
 			</div>
-			<p class="mt-2 text-sm leading-relaxed">{savedDraft.sentence}</p>
 			<dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
 				<div>
 					<dt class="text-emerald-700">Template</dt>
-					<dd class="font-medium">{savedDraft.template}</dd>
+					<dd class="font-medium">{confirmedDraft.template}</dd>
 				</div>
 				<div>
 					<dt class="text-emerald-700">Teams</dt>
-					<dd class="font-medium">{savedDraft.selection.teamCount}</dd>
+					<dd class="font-medium">{confirmedDraft.selection.teamCount}</dd>
 				</div>
 				<div>
 					<dt class="text-emerald-700">Athletes per team</dt>
-					<dd class="font-medium">{savedDraft.selection.athletesPerTeam}</dd>
+					<dd class="font-medium">{confirmedDraft.selection.athletesPerTeam}</dd>
 				</div>
 				<div>
 					<dt class="text-emerald-700">Planned slots</dt>
-					<dd class="font-medium">{savedDraft.plan.plannedAthleteSlots}</dd>
+					<dd class="font-medium">{confirmedDraft.plan.plannedAthleteSlots}</dd>
 				</div>
 			</dl>
 		</div>
