@@ -7,6 +7,7 @@ export type TournamentDraftSelection = {
 	requireBalancedTeams: boolean;
 	groupTeams: boolean;
 	includePurse: boolean;
+	includeFantasy: boolean;
 };
 
 export type TournamentDraftPlan = {
@@ -74,6 +75,7 @@ export function normalizeTournamentDraftSelection(input: Record<string, unknown>
 	const requireBalancedTeams = String(input.requireBalancedTeams ?? 'true') === 'true';
 	const groupTeams = String(input.groupTeams ?? 'true') === 'true';
 	const includePurse = String(input.includePurse ?? 'false') === 'true';
+	const includeFantasy = String(input.includeFantasy ?? 'false') === 'true';
 	if (!Number.isInteger(teamCount) || teamCount < 1 || teamCount > 64) {
 		throw new Error('Use 1–64 teams for the quick tournament draft.');
 	}
@@ -91,7 +93,8 @@ export function normalizeTournamentDraftSelection(input: Record<string, unknown>
 		athletesPerTeam,
 		requireBalancedTeams,
 		groupTeams,
-		includePurse
+		includePurse,
+		includeFantasy
 	};
 	const plan: TournamentDraftPlan = {
 		template: TOURNAMENT_DRAFT_TEMPLATE,
@@ -127,7 +130,8 @@ export function normalizeTournamentDraftRecord(
 		requireBalancedTeams:
 			String(selection.requireBalancedTeams ?? plan.requireBalancedTeams ?? 'true') === 'true',
 		groupTeams: String(selection.groupTeams ?? plan.groupTeams ?? 'true') === 'true',
-		includePurse: String(selection.includePurse ?? plan.includePurse ?? 'false') === 'true'
+		includePurse: String(selection.includePurse ?? plan.includePurse ?? 'false') === 'true',
+		includeFantasy: selection.includeFantasy
 	});
 	return {
 		id: String(record?.id ?? ''),

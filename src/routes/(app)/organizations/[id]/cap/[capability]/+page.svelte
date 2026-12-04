@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { tick } from 'svelte';
+	import type { SubmitFunction } from '$app/forms';
 	import {
 		ChevronDown as OperationsChevron,
 		SlidersHorizontal as OperationsIcon
@@ -18,7 +20,9 @@
 	import CompetitionsManager from '$lib/components/CompetitionsManager.svelte';
 	import EventsManager from '$lib/components/EventsManager.svelte';
 	import AdvancedEventCreation from '$lib/components/AdvancedEventCreation.svelte';
-	import QuickTournamentSetup from '$lib/components/QuickTournamentSetup.svelte';
+	import QuickTournamentSetup, {
+		savedTournamentDraft
+	} from '$lib/components/QuickTournamentSetup.svelte';
 	import GuidedEventSetup from '$lib/components/GuidedEventSetup.svelte';
 	import EventOpsManager from '$lib/components/EventOpsManager.svelte';
 	import CoursesManager from '$lib/components/CoursesManager.svelte';
@@ -52,6 +56,20 @@
 		(data.eventsData?.events ?? []).filter((event) => !isPastEvent(event))
 	);
 	const visibleEvents = $derived(eventView === 'current' ? currentEvents : pastEvents);
+
+	const preserveDraftSaveScroll: SubmitFunction = () => {
+		return async ({ result, update }) => {
+			if (result.type !== 'success' || !savedTournamentDraft(result.data)) {
+				await update();
+				return;
+			}
+
+			const { scrollX: left, scrollY: top } = window;
+			await update({ reset: false });
+			await tick();
+			window.scrollTo({ left, top, behavior: 'instant' });
+		};
+	};
 
 	function isPastEvent(event: { status: string; season?: string | null }) {
 		return event.status === 'archived' || Boolean(event.season && pastSeasonIds.has(event.season));
@@ -180,7 +198,9 @@
 		{#if data.canManage}
 			<details
 				class="group/create rounded-xl border-2 border-blue-200 bg-blue-50/50 p-4"
-				open={Boolean(form?.demoSeasonEventsError || form?.demoSeasonEvents)}
+				open={Boolean(
+					form?.demoSeasonEventsError || form?.demoSeasonEvents || savedTournamentDraft(form)
+				)}
 			>
 				<summary
 					class="flex cursor-pointer list-none items-center gap-3 font-semibold text-blue-950 focus-visible:outline-2 focus-visible:outline-offset-4 [&::-webkit-details-marker]:hidden"
@@ -199,7 +219,11 @@
 				</summary>
 				<div class="pt-4">
 					<div class="mb-5">
-						<QuickTournamentSetup drafts={data.tournamentDrafts ?? []} {form} />
+						<QuickTournamentSetup
+							drafts={data.tournamentDrafts ?? []}
+							{form}
+							onDraftSubmit={preserveDraftSaveScroll}
+						/>
 					</div>
 					<details class="mb-6 rounded-md border-2 border-slate-200 bg-slate-50 text-slate-900">
 						<summary

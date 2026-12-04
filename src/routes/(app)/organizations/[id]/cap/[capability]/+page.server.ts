@@ -2697,7 +2697,8 @@ export const actions: Actions = {
 			athletesPerTeam: String(form.get('athletesPerTeam') ?? '2'),
 			requireBalancedTeams: String(form.get('requireBalancedTeams') ?? 'true'),
 			groupTeams: String(form.get('groupTeams') ?? 'true'),
-			includePurse: String(form.get('includePurse') ?? 'false')
+			includePurse: String(form.get('includePurse') ?? 'false'),
+			includeFantasy: String(form.get('includeFantasy') ?? 'false')
 		};
 
 		try {
@@ -2755,7 +2756,8 @@ export const actions: Actions = {
 				athletesPerTeam: String(form.get('athletesPerTeam') ?? '2'),
 				requireBalancedTeams: String(form.get('requireBalancedTeams') ?? 'true'),
 				groupTeams: String(form.get('groupTeams') ?? 'true'),
-				includePurse: String(form.get('includePurse') ?? 'false')
+				includePurse: String(form.get('includePurse') ?? 'false'),
+				includeFantasy: String(form.get('includeFantasy') ?? 'false')
 			};
 			const { selection, plan, sentence } = normalizeTournamentDraftSelection(input);
 			const updated = await locals.pb.collection('tournament_drafts').update(draftId, {
