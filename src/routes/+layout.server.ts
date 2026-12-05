@@ -2,8 +2,8 @@ import type { LayoutServerLoad } from './$types';
 import { getPocketBaseUrl } from '$lib/server/pocketbase';
 import { listMyMemberships, resolveActiveOrgId, toUserDTO } from '$lib/server/auth';
 
-export const load: LayoutServerLoad = async ({ locals, cookies }) => {
-	const url = getPocketBaseUrl();
+export const load: LayoutServerLoad = async ({ locals, cookies, route }) => {
+	const url = route.id === '/' && !locals.user ? null : getPocketBaseUrl();
 
 	let user = null;
 	let memberships = null;
