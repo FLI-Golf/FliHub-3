@@ -719,7 +719,7 @@ for (const state of ['usage-limit', 'interrupted', 'refused', 'manual', 'cancel-
 	});
 }
 
-function recommendationFixture(t, root, failure, commerce = false) {
+function recommendationFixture(t, root, failure, commerce = false, verification) {
 	const bin = join(root, 'bin');
 	mkdirSync(bin);
 	const calls = join(bin, 'calls');
@@ -762,7 +762,9 @@ if (args[0] === 'issue' && args[1] === 'list' && args.includes('open')) {
 					},
 					i106: {
 						state: 'OPEN',
-						body: '## Objective and governing documentation\n\nEvaluate shared payment infrastructure under the Platform Development, Funding and Charity Event roadmaps.\n\n## Scope\nReview reconciliation by transaction type.',
+						body:
+							'## Objective and governing documentation\n\nEvaluate shared payment infrastructure under the Platform Development, Funding and Charity Event roadmaps.\n\n## Scope\nReview reconciliation by transaction type.' +
+							(verification ? `\n\n## Required verification\n${verification}` : ''),
 						comments: { nodes: [] }
 					}
 				})
@@ -810,9 +812,9 @@ test('issue recommendation batches reads, refines its ranking and transfers to e
 		'focus on Jev workflow',
 		'alternative',
 		'',
-		'proposed',
 		inputs.scope,
 		inputs.exclusions,
+		'proposed',
 		inputs.acceptance,
 		inputs.verification,
 		'no',
@@ -907,6 +909,7 @@ test('option 11 proposed draft opens an editable preview and prompts for missing
 
 	const revisedScope = 'Adjust spacing only on the primary form button.';
 	const { previews, output } = await runDraft('draft 14', (prompt, drafts) => {
+		if (!drafts.length && prompt.startsWith('Implementation scope:')) return '';
 		assert.ok(drafts.length, `Unexpected input before the proposed preview: ${prompt}`);
 		if (prompt.startsWith('Enter copy')) {
 			return drafts.length === 1 ? 'revise' : approvalFor({ text: drafts[0] });
@@ -930,6 +933,7 @@ test('option 11 proposed draft opens an editable preview and prompts for missing
 	const prompted = [];
 	const missing = await runDraft('draft 12', (prompt) => {
 		prompted.push(prompt);
+		if (prompt.startsWith('Implementation scope:')) return '';
 		if (prompt.startsWith('Scope paths')) return 'tools/example.mjs';
 		if (prompt.startsWith('Required verification')) return 'Review the Jev workflow fixture.';
 		if (prompt.startsWith('Enter copy')) return '';
@@ -1053,5 +1057,135 @@ for (const hasRoadmap of [true, false]) {
 		} else {
 			assert.equal(handoff, undefined);
 		}
+	});
+}
+
+function fundingReviewFixture(t) {
+	const { root, git } = fixture(t);
+	mkdirSync(join(root, 'tests'));
+	const builderTest = 'tests/development-assignment-builder.test.mjs';
+	const sponsorship = 'tests/sponsorship-funding-summary.test.mjs';
+	const roadmap = 'docs/FUNDING-ROADMAP.md';
+	writeFileSync(join(root, builderTest), '// Evaluate commerce and financial integration.');
+	writeFileSync(join(root, sponsorship), '// Sponsorship commitments and receipts reconcile.');
+	writeFileSync(join(root, roadmap), '# Funding\n\n- Report sponsorship receipts.');
+	git('add', '.');
+	git(
+		'-c',
+		'user.name=Fixture',
+		'-c',
+		'user.email=fixture@example.test',
+		'commit',
+		'-qm',
+		'Funding evidence'
+	);
+	return {
+		root,
+		sponsorship,
+		roadmap,
+		scope: `Read-only review of the committed sponsorship reconciliation fixture ${sponsorship} and ${roadmap}. Do not run tests.`
+	};
+}
+
+test('#106 scope revised after prefill replaces edit paths and test verification before approval', async (t) => {
+	const { root, sponsorship, roadmap, scope } = fundingReviewFixture(t);
+	const calls = recommendationFixture(t, root, undefined, true);
+	const output = [];
+	const previews = [];
+	await runIssueRecommendation({
+		repository: root,
+		signal: new AbortController().signal,
+		question: async (prompt) => {
+			if (previews.length === 1) {
+				assert.doesNotMatch(prompt, /Scope paths|local commit|push in scope/u);
+			}
+			if (prompt.startsWith('Enter a focus')) return '';
+			if (!previews.length && /draft <issue number>/u.test(prompt)) return 'draft 106';
+			if (prompt.startsWith('Implementation scope:')) {
+				return previews.length ? scope : '';
+			}
+			if (prompt.startsWith('Required static verification')) {
+				return 'Inspect the committed evidence and cite gaps.';
+			}
+			if (prompt.startsWith('Enter copy'))
+				return previews.length === 1 ? 'revise' : approvalFor({ text: previews[0] });
+			return '';
+		},
+		print: (line) => {
+			output.push(line);
+			if (line.startsWith('# FliHub development assignment')) previews.push(line);
+		},
+		withTerminal: () => assert.fail('A stale approval must not launch Codex.')
+	});
+	assert.equal(calls().length, 2);
+	assert.equal(previews.length, 2, output.join('\n'));
+	assert.match(previews[0], /Paths: "tests\/development-assignment-builder\.test\.mjs"/u);
+	assert.match(previews[0], /node --test/u);
+	const draft = previews[1];
+	assert.match(draft, /Paths: None \(read-only review\)/u);
+	assert.match(draft, /## Required verification\n"Inspect the committed/u);
+	assert.match(draft, /AGENTS\.md \(present\)/u);
+	assert.match(draft, /conflict.*operator review/iu);
+	assert.ok(output.some((line) => line.includes('Verification conflicts with the no-test scope')));
+	const research = draft
+		.split('## Reviewed local research\n')[1]
+		.split('## Implementation scope')[0];
+	assert.ok(research.includes(sponsorship));
+	assert.ok(research.includes(roadmap));
+	assert.doesNotMatch(draft, /Proposed edit paths|node --test/u);
+	assert.match(output.at(-1), /Export requires approval of the current exact text/u);
+});
+
+const fundingStaticVerification =
+	'Compare the committed sponsorship fixture with the funding roadmap and cite the reconciliation gap.';
+
+for (const [label, prefilled, asks] of [
+	['generic default', undefined, false],
+	['explicit static verification', fundingStaticVerification, false],
+	['test command conflict', 'Run node --test tests/sponsorship-funding-summary.test.mjs.', true],
+	['unclear compatibility', 'Confirm the required checks pass.', true]
+]) {
+	test(`#106 first draft honors read-only scope and no tests (${label})`, async (t) => {
+		const { root, scope, sponsorship, roadmap } = fundingReviewFixture(t);
+		const calls = recommendationFixture(t, root, undefined, true, prefilled);
+		const output = [];
+		let asked = false;
+		await runIssueRecommendation({
+			repository: root,
+			signal: new AbortController().signal,
+			question: async (prompt) => {
+				if (prompt.startsWith('Enter an issue number')) return 'draft 106';
+				if (prompt.startsWith('Implementation scope:')) return scope;
+				if (prompt.startsWith('Required static verification')) {
+					asked = true;
+					assert.ok(
+						output.some((line) => line.includes('Verification conflicts with the no-test scope'))
+					);
+					return fundingStaticVerification;
+				}
+				if (prompt.startsWith('Enter copy')) return '';
+				assert.fail(`Unexpected prompt: ${prompt}`);
+			},
+			print: (line) => output.push(line),
+			withTerminal: () => assert.fail('A cancelled draft must not launch Codex.')
+		});
+		assert.equal(calls().length, 2);
+		assert.equal(asked, asks);
+		const previews = output.filter((line) => line.startsWith('# FliHub development assignment'));
+		assert.equal(previews.length, 1, output.join('\n'));
+		const [draft] = previews;
+		assert.match(draft, /Paths: None \(read-only review\)/u);
+		assert.match(draft, /Test execution is excluded by the operator/u);
+		assert.doesNotMatch(draft, /Proposed edit paths|node --test/u);
+		const research = draft
+			.split('## Reviewed local research\n')[1]
+			.split('## Implementation scope')[0];
+		assert.ok(research.includes(sponsorship));
+		assert.ok(research.includes(roadmap));
+		if (prefilled)
+			assert.ok(
+				draft.includes(`## Required verification\n${JSON.stringify(fundingStaticVerification)}`)
+			);
+		else assert.match(draft, /## Required verification\n"Inspect the committed/u);
 	});
 }

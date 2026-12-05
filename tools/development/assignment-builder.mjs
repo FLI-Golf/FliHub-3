@@ -218,13 +218,41 @@ function isReadOnly(refinement = '') {
 	);
 }
 
+function staticVerification(readOnly) {
+	return readOnly
+		? 'Inspect the committed evidence against the stated scope and record citations and any gaps.'
+		: 'Review the proposed changes against the stated scope and record the static checks and any gaps.';
+}
+
+function isStaticVerification(text) {
+	return (
+		/\b(?:static|inspect|read|review|compare|cite|trace|cross-check|reconcile)\b/iu.test(text) &&
+		!/\b(?:run|running|execute|executing|rerun|invoke|validate by running|npm|pnpm|yarn|npx|vitest|jest|pytest|playwright)\b|--test\b/iu.test(
+			text
+		)
+	);
+}
+
+function issueRestrictions({ refinement, scope, exclusions }) {
+	const text = [refinement, scope, exclusions].filter(Boolean).join('\n');
+	return {
+		readOnly: isReadOnly(text),
+		noTests:
+			/\b(?:no (?:test[- ](?:runs?|execution)|tests|running tests|executing tests)|(?:do not|don't|never) (?:run|execute) (?:any |the )?tests?|without (?:running|executing) (?:any |the )?tests?|test[- ](?:runs?|execution) (?:are |is )?(?:explicitly )?excluded)\b/iu.test(
+				text
+			)
+	};
+}
+
 function issueResearch(input) {
 	return input?.issueEvidence === undefined
 		? undefined
 		: {
 				title: input.issueTitle,
 				subject: input.issueSubject,
-				refinement: input.refinement
+				refinement: input.refinement,
+				scope: input.scope,
+				...issueRestrictions(input)
 			};
 }
 
@@ -247,7 +275,7 @@ function normalizeInput(input) {
 		throw new Error('Select a supported roadmap or custom objective.');
 	}
 	const paths = normalizePaths(input.paths);
-	const readOnly = isReadOnly(objective.refinement);
+	const { readOnly, noTests } = issueResearch(input) ?? {};
 	if (readOnly && (paths.length || input.commit || input.push))
 		throw new Error('Read-only assignments require empty edit scope and excluded Git writes.');
 	if (!readOnly && !paths.length)
@@ -255,13 +283,20 @@ function normalizeInput(input) {
 	if (typeof input.commit !== 'boolean' || typeof input.push !== 'boolean') {
 		throw new Error('Commit and push require independent yes or no declarations.');
 	}
+	const verification = line(
+		noTests && input.verification === undefined ? staticVerification(readOnly) : input.verification,
+		'Required verification'
+	);
+	if (noTests && !isStaticVerification(verification))
+		throw new Error('Test execution is excluded. Specify a static verification requirement.');
 	return {
 		objective,
 		paths,
 		scope: line(input.scope, 'Implementation scope'),
 		exclusions: line(input.exclusions, 'Exclusions'),
 		acceptance: line(input.acceptance, 'Acceptance requirements'),
-		verification: line(input.verification, 'Required verification'),
+		verification,
+		...(noTests ? { noTests } : {}),
 		commit: input.commit,
 		push: input.push
 	};
@@ -272,7 +307,7 @@ export function researchAssignment(context, objective, issue) {
 		context,
 		line(objective, 'Custom objective'),
 		inspectLocalGit,
-		issue ? { ...issue, readOnly: isReadOnly(issue.refinement) } : undefined
+		issue ? { ...issueRestrictions(issue), ...issue } : undefined
 	);
 }
 
@@ -366,7 +401,11 @@ Complete only after applicable mandatory checks pass with recorded evidence.
 
 ## Required verification
 ${quote(plan.verification)}
-Also run applicable repository-required checks and record exact commands, results and skipped checks.
+${
+	plan.noTests
+		? 'Test execution is excluded by the operator. Follow all other applicable repository instructions and required checks. Flag any conflict for operator review before proceeding. Record exact commands, results and reasons for skipped checks.'
+		: 'Also run applicable repository-required checks and record exact commands, results and skipped checks.'
+}
 
 ## Mandatory completion report
 Always save a complete report to ${report}, including when blocked. Include assignment ID and version, starting and ending checkpoints, changed files, completed and incomplete work, authorization and security outcomes, verification evidence, blockers and recommended next steps.
@@ -417,7 +456,36 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 			? await field('Custom development objective', previous?.objective)
 			: undefined;
 	const fromIssue = kind === 'custom' && previous?.issueEvidence !== undefined;
-	const readOnly = fromIssue && isReadOnly(previous.refinement);
+	let scope = previous?.scope;
+	let exclusions = previous?.exclusions;
+	if (proposedDraft) {
+		if (isReadOnly(previous.refinement)) {
+			scope =
+				Buffer.byteLength(previous.refinement) <= maxFieldBytes ? previous.refinement : undefined;
+		}
+		exclusions = ['External writes, including GitHub writes, are excluded.', exclusions]
+			.filter(Boolean)
+			.join(' ');
+	}
+	const prefilledScope = scope;
+	if (fromIssue) {
+		const answer = await question(
+			scope === undefined
+				? 'Implementation scope: '
+				: `Implementation scope: [Enter keeps ${JSON.stringify(scope)}] `
+		);
+		scope = answer.trim() ? answer : scope;
+		if (signal.aborted) return;
+		exclusions = await field('Additional exclusions (enter none if applicable)', exclusions);
+		if (signal.aborted) return;
+	}
+	const issue = fromIssue ? issueResearch({ ...previous, scope, exclusions }) : undefined;
+	const { readOnly, noTests } = issue ?? {};
+	if (noTests) {
+		print(
+			'Test execution is excluded. Check applicable repository instructions for conflicts before approval.'
+		);
+	}
 	if (fromIssue) print('Checking committed README, roadmaps, source and focused tests.');
 	let research;
 	if (
@@ -428,11 +496,7 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 			).trim() === 'research')
 	) {
 		try {
-			research = researchAssignment(
-				context,
-				objective,
-				fromIssue ? issueResearch(previous) : undefined
-			);
+			research = researchAssignment(context, objective, issue);
 			print(
 				research
 					? formatResearch(research)
@@ -448,7 +512,10 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 		const pathPrompt = proposedPaths.length
 			? 'Scope paths (comma-separated, or enter "proposed" to accept the proposed paths)'
 			: 'Scope paths (comma-separated)';
-		let pathInput = await field(pathPrompt, previous?.paths?.join(','));
+		let pathInput = await field(
+			pathPrompt,
+			previous?.paths?.length ? previous.paths.join(',') : undefined
+		);
 		while (!signal.aborted && ['proposed', 'use proposed'].includes(pathInput.trim())) {
 			if (proposedPaths.length) {
 				paths = proposedPaths;
@@ -462,22 +529,13 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 		if (signal.aborted) return;
 		if (!paths.length) paths = pathInput.split(',');
 	}
-	let scope = previous?.scope;
-	let exclusions = previous?.exclusions;
-	if (proposedDraft) {
-		if (readOnly) {
-			scope =
-				Buffer.byteLength(previous.refinement) <= maxFieldBytes ? previous.refinement : undefined;
-		}
-		exclusions = [
-			readOnly
-				? 'Repository edits are excluded.'
-				: 'Changes outside the listed paths are excluded.',
-			'External writes, including GitHub writes, are excluded.',
-			exclusions
-		]
-			.filter(Boolean)
-			.join(' ');
+	let verification = previous?.verification;
+	if (noTests && verification !== undefined && !isStaticVerification(verification)) {
+		print(
+			`Verification conflicts with the no-test scope or is unclear: ${JSON.stringify(verification)}`
+		);
+		verification = await question('Required static verification (Enter cancels): ');
+		if (signal.aborted || !verification.trim()) return;
 	}
 	return {
 		kind,
@@ -492,24 +550,25 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 			: {}),
 		...(research ? { research: true, researchCommit: context.commit } : {}),
 		paths,
-		scope: await field('Implementation scope', scope),
-		exclusions: await field('Additional exclusions (enter none if applicable)', exclusions),
+		scope: fromIssue ? scope : await field('Implementation scope', scope),
+		exclusions: fromIssue
+			? exclusions
+			: await field('Additional exclusions (enter none if applicable)', exclusions),
 		acceptance: await field(
 			'Acceptance requirements',
 			previous?.acceptance ??
-				(proposedDraft && scope
+				(proposedDraft && prefilledScope
 					? 'Complete the stated scope and record evidence for the required verification.'
 					: undefined)
 		),
-		verification: await field(
-			'Required verification',
-			previous?.verification ??
-				(readOnly
-					? 'Review the committed evidence and any reported gaps against the operator refinement.'
-					: research?.paths.some((path) => path.startsWith('tests/')) && fromIssue
-						? research.check
-						: undefined)
-		),
+		verification: noTests
+			? (verification ?? staticVerification(readOnly))
+			: await field(
+					'Required verification',
+					readOnly
+						? staticVerification(readOnly)
+						: (previous?.verification ?? (fromIssue ? (research?.check ?? undefined) : undefined))
+				),
 		commit:
 			!readOnly &&
 			!proposedDraft &&

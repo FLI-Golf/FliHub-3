@@ -200,6 +200,14 @@ export function researchRepository({ root, commit }, objective, git, issue) {
 	const other = ranked.find(
 		(path) => !path.startsWith('tests/') && ![primary, relatedImport, rules].includes(path)
 	);
+	const referencesInScope = issue?.readOnly
+		? [...new Set(issue.scope?.match(/[\w.-]+(?:\/[\w.-]+)+\.[\w]+/gu) ?? [])].filter(
+				(path) =>
+					files.has(path) ||
+					(/^docs\/[A-Z0-9-]+-ROADMAP\.md$/u.test(path) &&
+						/^100(?:644|755) blob /u.test(git(root, ['ls-tree', commit, '--', path]).output))
+			)
+		: [];
 	const paths = [...new Set([primary, relatedImport, rules, other, test].filter(Boolean))];
 	const findings = paths.map((path) => {
 		return {
@@ -222,13 +230,18 @@ export function researchRepository({ root, commit }, objective, git, issue) {
 	return {
 		findings,
 		documentation,
+		referencesInScope,
+		readOnly: issue?.readOnly,
 		paths: issue?.readOnly ? [] : [primary, test].filter(Boolean),
 		issue: Boolean(issue),
-		check: test
-			? "node --test '" + test + "'"
-			: issue
+		check:
+			issue?.readOnly || issue?.noTests
 				? null
-				: 'Identify a focused test for the approved paths.',
+				: test
+					? "node --test '" + test + "'"
+					: issue
+						? null
+						: 'Identify a focused test for the approved paths.',
 		questions: issue?.readOnly
 			? []
 			: [
@@ -245,7 +258,7 @@ export function formatResearch(research) {
 			JSON.stringify(line ? path + ':' + line : path) +
 			(symbols.length ? ' (' + symbols.join(', ') + ')' : '') +
 			' — ' +
-			reason +
+			(research.readOnly ? 'Reference material' : reason) +
 			'; matches ' +
 			terms.join(', ') +
 			'.'
@@ -257,6 +270,9 @@ export function formatResearch(research) {
 				JSON.stringify(path + ':' + line) +
 				(prerequisite ? ' — Possible prerequisite: ' : ' — ') +
 				JSON.stringify(text)
+		),
+		...(research.referencesInScope ?? []).map(
+			(path) => '- ' + JSON.stringify(path) + ' — Committed reference named in the operator scope.'
 		),
 		...findings,
 		...(research.issue && !research.documentation.some(({ path }) => path !== 'README.md')
