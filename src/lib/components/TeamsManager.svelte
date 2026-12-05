@@ -34,6 +34,8 @@
 	let { teams, canManage, myRole, form }: Props = $props();
 
 	let renaming = $state<Team | null>(null);
+	let newTeamName = $state('');
+	const teamNameMissing = $derived(!newTeamName.trim());
 
 	const formRecord = $derived(
 		form && typeof form === 'object' ? (form as Record<string, unknown>) : null
@@ -102,9 +104,21 @@
 						<form method="POST" action="?/createTeam" class="flex flex-wrap items-end gap-3">
 							<div class="flex min-w-48 flex-1 flex-col gap-1.5">
 								<Label for="team-name">Team name</Label>
-								<Input id="team-name" name="name" required maxlength={120} />
+								<Input
+									id="team-name"
+									name="name"
+									required
+									maxlength={120}
+									aria-describedby={teamNameMissing ? 'team-name-hint' : undefined}
+									bind:value={newTeamName}
+								/>
+								{#if teamNameMissing}
+									<p id="team-name-hint" role="status" class="text-sm font-medium text-amber-800">
+										Enter a team name.
+									</p>
+								{/if}
 							</div>
-							<Button type="submit" variant="positive">
+							<Button type="submit" variant="positive" disabled={teamNameMissing}>
 								<Plus class="mr-1 size-4" /> Add team
 							</Button>
 						</form>

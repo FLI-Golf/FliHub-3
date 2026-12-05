@@ -120,6 +120,22 @@
 		nextAction: '',
 		notes: ''
 	};
+	const createValues = $derived(result?.sponsorId === '' ? (result.sponsorValues ?? empty) : empty);
+	let createName = $derived(createValues.name);
+	let createStage = $derived<string>(createValues.stage);
+	const createNameLength = $derived(createName.trim().length);
+	const createStageValid = $derived(
+		sponsorStages.some(({ value }) => value === createStage.trim())
+	);
+	const createHint = $derived(
+		createNameLength === 0
+			? 'Enter a company name.'
+			: createNameLength > 120
+				? 'Enter a company name of 1–120 characters.'
+				: !createStageValid
+					? 'Choose a sales stage.'
+					: ''
+	);
 	const agreementRequiredHighlight =
 		'invalid:border-amber-400 invalid:bg-amber-50 invalid:ring-2 invalid:ring-amber-200 dark:invalid:bg-amber-950 dark:invalid:ring-amber-800';
 	const agreementRequiredField = 'rounded border bg-background p-2 ' + agreementRequiredHighlight;
@@ -168,11 +184,39 @@
 		{/if}
 		<label class="grid gap-1 text-sm font-medium">
 			Company name
-			<input class={inputClass} name="name" value={values.name} required maxlength="120" />
+			<input
+				class={inputClass}
+				name="name"
+				value={intent === 'create' ? createName : values.name}
+				required
+				maxlength="120"
+				aria-describedby={intent === 'create' &&
+				createHint &&
+				(createNameLength === 0 || createNameLength > 120)
+					? 'create-sponsor-hint'
+					: undefined}
+				oninput={intent === 'create'
+					? (event) => (createName = event.currentTarget.value)
+					: undefined}
+			/>
 		</label>
 		<label class="grid gap-1 text-sm font-medium">
 			Sales stage
-			<select class={inputClass} name="stage" value={values.stage} required>
+			<select
+				class={inputClass}
+				name="stage"
+				value={intent === 'create' ? createStage : values.stage}
+				required
+				aria-describedby={intent === 'create' &&
+				createNameLength > 0 &&
+				createNameLength <= 120 &&
+				!createStageValid
+					? 'create-sponsor-hint'
+					: undefined}
+				onchange={intent === 'create'
+					? (event) => (createStage = event.currentTarget.value)
+					: undefined}
+			>
 				{#each sponsorStages as stage (stage.value)}
 					<option value={stage.value}>{stage.label}</option>
 				{/each}
@@ -207,7 +251,12 @@
 		</label>
 		<div class="sm:col-span-2">
 			{#if intent === 'create'}
-				<Button type="submit" variant="positive">
+				{#if createHint}
+					<p id="create-sponsor-hint" role="status" class="mb-2 text-sm font-medium text-amber-800">
+						{createHint}
+					</p>
+				{/if}
+				<Button type="submit" variant="positive" disabled={Boolean(createHint)}>
 					<Plus class="size-4" /> Add sponsor
 				</Button>
 			{:else}
