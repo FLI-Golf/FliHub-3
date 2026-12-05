@@ -29,85 +29,95 @@
 	/>
 </svelte:head>
 
-<div class="flex min-h-screen flex-col">
-	<header class="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
-		<div class="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4">
-			<a href={resolve('/')} class="flex items-center gap-2 font-semibold">
-				<img src={logoIcon} alt="" class="size-9 shrink-0 object-contain" />
-				FliHub
-			</a>
-			<Badge variant="secondary">{buildStatus.label}</Badge>
-			<nav class="ml-auto hidden items-center gap-1 sm:flex">
+{#if page.route.id === '/' && !data.user}
+	{@render children()}
+{:else}
+	{@render sharedShell()}
+{/if}
+
+{#snippet sharedShell()}
+	<div class="flex min-h-screen flex-col">
+		<header class="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
+			<div class="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4">
+				<a href={resolve('/')} class="flex items-center gap-2 font-semibold">
+					<img src={logoIcon} alt="" class="size-9 shrink-0 object-contain" />
+					FliHub
+				</a>
+				<Badge variant="secondary">{buildStatus.label}</Badge>
+				<nav class="ml-auto hidden items-center gap-1 sm:flex">
+					{#if data.user}
+						<Button variant="ghost" href={`${resolve('/(app)/account')}?choose=1`}
+							>Activities</Button
+						>
+						<Button variant="ghost" href={resolve('/(app)/organizations')}>Organizations</Button>
+						<a
+							class="inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium underline underline-offset-4"
+							href={resolve('/(app)/invitations')}>Invitations</a
+						>
+						{#if activeMembership}
+							<Badge variant="outline" class="gap-1">
+								{activeMembership.organization.name} · {roleLabel(activeMembership.role)}
+							</Badge>
+						{/if}
+						<span class="px-2 text-sm text-muted-foreground">{data.user.name}</span>
+						<form method="POST" action={resolve('/(app)/logout')}>
+							<Button type="submit" variant="ghost">Sign out</Button>
+						</form>
+					{:else}
+						<Button variant="ghost" href="/#planned-features">Planned features</Button>
+						<Button variant="ghost" href={resolve('/(auth)/login')}>Sign in</Button>
+						<Button href={resolve('/(auth)/register')}>Create account</Button>
+					{/if}
+				</nav>
+			</div>
+			<nav class="flex items-center gap-1 overflow-x-auto border-t px-4 py-2 sm:hidden">
 				{#if data.user}
-					<Button variant="ghost" href={`${resolve('/(app)/account')}?choose=1`}>Activities</Button>
-					<Button variant="ghost" href={resolve('/(app)/organizations')}>Organizations</Button>
+					<Button variant="ghost" size="sm" href={`${resolve('/(app)/account')}?choose=1`}
+						>Activities</Button
+					>
+					<Button variant="ghost" size="sm" href={resolve('/(app)/organizations')}
+						>Organizations</Button
+					>
 					<a
-						class="inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium underline underline-offset-4"
+						class="inline-flex min-h-9 shrink-0 items-center rounded-md px-3 text-sm font-medium underline underline-offset-4"
 						href={resolve('/(app)/invitations')}>Invitations</a
 					>
 					{#if activeMembership}
-						<Badge variant="outline" class="gap-1">
+						<Badge variant="outline" class="gap-1 text-xs">
 							{activeMembership.organization.name} · {roleLabel(activeMembership.role)}
 						</Badge>
 					{/if}
-					<span class="px-2 text-sm text-muted-foreground">{data.user.name}</span>
-					<form method="POST" action={resolve('/(app)/logout')}>
-						<Button type="submit" variant="ghost">Sign out</Button>
+					<form method="POST" action={resolve('/(app)/logout')} class="ml-auto">
+						<Button type="submit" variant="ghost" size="sm">Sign out</Button>
 					</form>
 				{:else}
-					<Button variant="ghost" href="/#planned-features">Planned features</Button>
-					<Button variant="ghost" href={resolve('/(auth)/login')}>Sign in</Button>
-					<Button href={resolve('/(auth)/register')}>Create account</Button>
+					<Button variant="ghost" size="sm" href="/#planned-features">Planned features</Button>
+					<Button variant="ghost" size="sm" href={resolve('/(auth)/login')}>Sign in</Button>
+					<Button size="sm" href={resolve('/(auth)/register')}>Create account</Button>
 				{/if}
 			</nav>
-		</div>
-		<nav class="flex items-center gap-1 overflow-x-auto border-t px-4 py-2 sm:hidden">
-			{#if data.user}
-				<Button variant="ghost" size="sm" href={`${resolve('/(app)/account')}?choose=1`}
-					>Activities</Button
-				>
-				<Button variant="ghost" size="sm" href={resolve('/(app)/organizations')}
-					>Organizations</Button
-				>
-				<a
-					class="inline-flex min-h-9 shrink-0 items-center rounded-md px-3 text-sm font-medium underline underline-offset-4"
-					href={resolve('/(app)/invitations')}>Invitations</a
-				>
-				{#if activeMembership}
-					<Badge variant="outline" class="gap-1 text-xs">
-						{activeMembership.organization.name} · {roleLabel(activeMembership.role)}
-					</Badge>
-				{/if}
-				<form method="POST" action={resolve('/(app)/logout')} class="ml-auto">
-					<Button type="submit" variant="ghost" size="sm">Sign out</Button>
-				</form>
-			{:else}
-				<Button variant="ghost" size="sm" href="/#planned-features">Planned features</Button>
-				<Button variant="ghost" size="sm" href={resolve('/(auth)/login')}>Sign in</Button>
-				<Button size="sm" href={resolve('/(auth)/register')}>Create account</Button>
-			{/if}
-		</nav>
-	</header>
+		</header>
 
-	<main
-		class="mx-auto w-full flex-1 px-4 py-8 {page.data.organizationNav
-			? 'max-w-screen-2xl'
-			: 'max-w-6xl'}"
-	>
-		{#if data.user?.verified}
-			{#key data.user.id}<InvitationNotice />{/key}
-		{/if}
-		{@render children()}
-	</main>
-
-	<footer class="border-t">
-		<div
-			class="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between"
+		<main
+			class="mx-auto w-full flex-1 px-4 py-8 {page.data.organizationNav
+				? 'max-w-screen-2xl'
+				: 'max-w-6xl'}"
 		>
-			<p>{buildStatus.summary}</p>
-			<p>
-				PocketBase: {data.pocketbase.configured ? 'configured' : 'not configured'}
-			</p>
-		</div>
-	</footer>
-</div>
+			{#if data.user?.verified}
+				{#key data.user.id}<InvitationNotice />{/key}
+			{/if}
+			{@render children()}
+		</main>
+
+		<footer class="border-t">
+			<div
+				class="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between"
+			>
+				<p>{buildStatus.summary}</p>
+				<p>
+					PocketBase: {data.pocketbase.configured ? 'configured' : 'not configured'}
+				</p>
+			</div>
+		</footer>
+	</div>
+{/snippet}
