@@ -46,6 +46,9 @@
 				<Badge variant="secondary">{buildStatus.label}</Badge>
 				<nav class="ml-auto hidden items-center gap-1 sm:flex">
 					{#if data.user}
+						{#if data.platformAdmin}
+							<Button variant="ghost" href={resolve('/(app)/admin')}>Admin</Button>
+						{/if}
 						<Button variant="ghost" href={`${resolve('/(app)/account')}?choose=1`}
 							>Activities</Button
 						>
@@ -72,6 +75,9 @@
 			</div>
 			<nav class="flex items-center gap-1 overflow-x-auto border-t px-4 py-2 sm:hidden">
 				{#if data.user}
+					{#if data.platformAdmin}
+						<Button variant="ghost" size="sm" href={resolve('/(app)/admin')}>Admin</Button>
+					{/if}
 					<Button variant="ghost" size="sm" href={`${resolve('/(app)/account')}?choose=1`}
 						>Activities</Button
 					>
