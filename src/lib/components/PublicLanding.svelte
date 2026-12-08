@@ -46,6 +46,7 @@
 	import { resolve } from '$app/paths';
 	import logoIcon from '#lib/assets/logos/logo_f.png';
 	import { Button } from '$lib/components/ui/button/index.js';
+	import OrganizationPlayground from '$lib/components/OrganizationPlayground.svelte';
 
 	const monthlyRatePerFeature = 10;
 	const sceneDuration = 5500;
@@ -905,14 +906,20 @@
 	let index = $state(0);
 	let selectedExample = $state<CatalogExample | null>(null);
 	let nextButton = $state<HTMLButtonElement | null>(null);
+	let tryDemoButton = $state<HTMLButtonElement | null>(null);
+	let customBuilderButton = $state<HTMLButtonElement | null>(null);
+	let demoMode = $state<'demo' | 'custom'>('demo');
+	let demoTrigger = $state<'demo' | 'custom'>('demo');
 	let playing = $state(false);
 	let reducedMotion = $state(false);
+	let demoOpen = $state(false);
 	const activityId = $derived(selectedExample?.id ?? scenes[Math.max(0, index - 1)].id);
 	const activity = $derived(catalog.find(({ id }) => id === activityId)!);
 	const scene: Scene = $derived(selectedExample?.scene ?? scenes[Math.max(0, index - 1)].scene);
 	const view = $derived<'organization' | 'event'>(
 		selectedExample ? pageLevel : index === 0 ? 'organization' : 'event'
 	);
+	const eventDetailVisible = $derived(Boolean(selectedExample) || index > 0);
 	const branches = $derived(
 		scene.branches.map((branch) => ({
 			...branch,
@@ -961,6 +968,37 @@
 		// Start a fresh timer on each scene change.
 		return () => window.clearTimeout(timer);
 	});
+
+	function openDemo() {
+		playing = false;
+		demoMode = 'demo';
+		demoTrigger = 'demo';
+		demoOpen = true;
+	}
+
+	function openCustomBuilder() {
+		playing = false;
+		demoMode = 'custom';
+		demoTrigger = 'custom';
+		demoOpen = true;
+		selectedExample = null;
+	}
+
+	function closeDemo() {
+		demoOpen = false;
+		playing = false;
+		void tick().then(() => {
+			if (demoTrigger === 'custom') {
+				customBuilderButton?.focus();
+				return;
+			}
+			tryDemoButton?.focus();
+		});
+	}
+
+	// Every catalog activity opens the demo; the playground labels
+	// Exploratory and Planned activities as forecast placeholders.
+	const demoActivityId = $derived(activityId);
 
 	const overview = $derived([
 		{
@@ -1028,7 +1066,7 @@
 		playing = false;
 		collapsedBranches = [];
 		collapsedOverview = [];
-		pageLevel = 'organization';
+		pageLevel = 'event';
 		selectedExample = example;
 	}
 
@@ -1133,6 +1171,18 @@
 		<div class="relative mx-auto max-w-6xl">
 			<h1 class="headline mx-auto text-center text-balance">Build FliHub around your event.</h1>
 
+			<div class="mx-auto mt-4 max-w-3xl">
+				<Button
+					variant="outline"
+					size="sm"
+					bind:ref={customBuilderButton}
+					onclick={openCustomBuilder}
+					class="inline-flex w-full justify-center rounded-full border-[var(--landing-rule)] bg-white/80 px-5 py-3 text-base font-medium text-[var(--landing-ink)] shadow-sm hover:bg-[var(--landing-light)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)] sm:w-auto"
+				>
+					Build your own organization
+				</Button>
+			</div>
+
 			<div class="activity-strip mx-auto mt-4 max-w-4xl">
 				<ul
 					class="activity-badges flex flex-wrap items-center justify-center gap-2"
@@ -1158,13 +1208,13 @@
 			{#if catalogOpen}
 				<div
 					id={`${chartId}-catalog`}
-					class="catalog-groups mt-3"
+					class="catalog-groups mt-4"
 					transition:fly={{ y: -24, duration: reduceMotion ? 0 : 650, opacity: 0 }}
 				>
 					{#each activityGroups as group, groupIndex (group.label)}
 						<div class="catalog-group">
 							<p
-								class="mb-1 text-sm font-semibold"
+								class="mb-2 text-xs font-semibold tracking-wider text-[var(--landing-secondary-ink)] uppercase"
 								in:fly|global={{
 									y: -14,
 									duration: reduceMotion ? 0 : 500,
@@ -1173,7 +1223,10 @@
 							>
 								{group.label}
 							</p>
-							<ul aria-label={group.label}>
+							<ul
+								class="grid grid-flow-dense grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4"
+								aria-label={group.label}
+							>
 								{#each group.activities as activity, activityIndex (activity.id)}
 									<li
 										in:fly|global={{
@@ -1212,7 +1265,22 @@
 								>
 							</div>
 						</div>
+						{#if demoActivityId}
+							<div class="shrink-0">
+								<Button variant="outline" size="sm" bind:ref={tryDemoButton} onclick={openDemo}>
+									<Play aria-hidden="true" /> Try a demo
+								</Button>
+							</div>
+						{/if}
 					</div>
+					{#if demoOpen}
+						<OrganizationPlayground
+							bind:open={demoOpen}
+							onClose={closeDemo}
+							activityId={demoActivityId ?? 'disc-golf'}
+							mode={demoMode}
+						/>
+					{/if}
 					<div class="demo-body">
 						<div class="setup">
 							<h3 class="mb-2 text-sm font-semibold text-[var(--landing-accent)]">
@@ -1316,7 +1384,11 @@
 					</div>
 				</section>
 			{:else}
-				<section id={`${chartId}-demo`} class="demo mt-5" aria-labelledby="demo-title">
+				<section
+					id={`${chartId}-demo`}
+					class="demo event-detail-panel mt-5"
+					aria-labelledby="demo-title"
+				>
 					<div class="demo-header">
 						<div>
 							<h2 id="demo-title" class="text-sm font-semibold text-[var(--landing-accent)]">
@@ -1350,7 +1422,10 @@
 						</div>
 					</div>
 
-					<div class="demo-body">
+					{#if eventDetailVisible}
+						<div class="event-detail-connector" aria-hidden="true"></div>
+					{/if}
+					<div class="demo-body event-detail-body">
 						<div class="setup">
 							<h3 class="mb-2 text-sm font-semibold text-[var(--landing-accent)]">
 								Setup sentence
@@ -1373,7 +1448,7 @@
 							<p class="mt-4 text-sm text-[var(--landing-secondary-ink)]">{capacity}</p>
 						</div>
 
-						<div class="chart">
+						<div class="chart event-chart">
 							<h3 class="chart-root">Run your event</h3>
 							<ul class="branches" style:--branch-count={branches.length}>
 								{#each branches as branch, branchIndex (branch.label)}
@@ -1630,14 +1705,42 @@
 
 	.catalog-groups {
 		display: grid;
-		gap: 1rem;
-		padding: 0.25rem 0.5rem 0.5rem;
+		overflow: hidden;
+		border: 1px solid var(--landing-rule);
+		border-radius: 1.25rem;
+		background: color-mix(in oklab, white 55%, transparent);
+		box-shadow: 0 1rem 3rem -2.5rem var(--landing-accent);
 	}
 
-	.catalog-group ul {
+	/* Zebra stripes separate the availability groups. */
+	.catalog-group {
+		padding: 1rem 1.25rem 1.25rem;
+	}
+
+	.catalog-group:nth-child(even) {
+		background: color-mix(in oklab, var(--landing-light) 70%, transparent);
+	}
+
+	.catalog-group li {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 0.2rem 0.35rem;
+		min-width: 0;
+	}
+
+	.catalog-group .activity-badge {
+		width: 100%;
+		justify-content: flex-start;
+		border-color: var(--landing-rule);
+		background: color-mix(in oklab, white 75%, transparent);
+	}
+
+	.catalog-group .activity-badge:hover {
+		border-color: oklch(72% 0.08 190);
+		background: oklch(94% 0.035 190);
+	}
+
+	.catalog-group .activity-badge[aria-pressed='true'] {
+		border-color: transparent;
+		background: oklch(91% 0.045 190);
 	}
 
 	@media (prefers-reduced-motion: reduce) {
@@ -1702,6 +1805,33 @@
 
 	.chart {
 		min-width: 0;
+	}
+
+	.event-detail-panel .demo-body {
+		position: relative;
+	}
+
+	.event-detail-connector {
+		position: absolute;
+		top: 1rem;
+		left: 50%;
+		width: min(18rem, 38vw);
+		height: 1.2rem;
+		border-top: 1px solid var(--landing-accent);
+		border-left: 1px solid var(--landing-accent);
+		border-radius: 0 0 0 1rem;
+		transform: translateX(-50%);
+		pointer-events: none;
+	}
+
+	.event-detail-body {
+		position: relative;
+	}
+
+	.event-detail-body .setup,
+	.event-detail-body .event-chart {
+		position: relative;
+		z-index: 1;
 	}
 
 	.chart-root {
@@ -1921,6 +2051,27 @@
 		.feature {
 			padding-inline: 0.65rem;
 			font-size: 0.875rem;
+		}
+		.event-detail-body {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+		}
+		.event-detail-connector {
+			left: 32%;
+			top: 0.9rem;
+			width: min(15rem, 26vw);
+			transform: none;
+		}
+	}
+
+	@media (max-width: 47.9375rem) {
+		.event-detail-body {
+			grid-template-columns: 1fr;
+		}
+		.event-detail-connector {
+			left: 18%;
+			top: 0.5rem;
+			width: min(11rem, 40vw);
+			height: 1.1rem;
 		}
 	}
 
