@@ -901,7 +901,7 @@
 	let reduceMotion = $state(false);
 	let catalogOpen = $state(false);
 	let pageLevel = $state<'organization' | 'event'>('organization');
-	let collapsedOverview = $state<string[]>([]);
+	let selectedOverview = $state<string | null>(null);
 	let collapsedBranches = $state<string[]>([]);
 	let index = $state(0);
 	let selectedExample = $state<CatalogExample | null>(null);
@@ -919,7 +919,6 @@
 	const view = $derived<'organization' | 'event'>(
 		selectedExample ? pageLevel : index === 0 ? 'organization' : 'event'
 	);
-	const eventDetailVisible = $derived(Boolean(selectedExample) || index > 0);
 	const branches = $derived(
 		scene.branches.map((branch) => ({
 			...branch,
@@ -1000,59 +999,67 @@
 	// Exploratory and Planned activities as forecast placeholders.
 	const demoActivityId = $derived(activityId);
 
+	const eventCapabilityStatus = $derived(
+		activity.availability === 'Available setup' ? 'Available' : 'Exploratory'
+	);
 	const overview = $derived([
 		{
-			label: 'People and teams',
+			id: 'people',
+			label: 'People & Teams',
 			icon: Users,
 			tint: 'people',
-			description:
-				'Invite members, manage participant records, and keep teams and rosters current.',
 			details: [
 				{ label: 'Members and participants', icon: Users, status: 'Available' },
 				{ label: 'Teams and rosters', icon: UsersRound, status: 'Available' }
 			]
 		},
 		{
-			label: 'Events',
+			id: 'events',
+			label: 'Events & Competition',
 			icon: CalendarDays,
 			tint: 'events',
-			description: 'Schedule events and run day-of operations.',
 			details: [
 				{
 					label: 'Event schedules and operations',
 					icon: CalendarDays,
-					status: activity.availability === 'Available setup' ? 'Available' : 'Exploratory'
+					status: eventCapabilityStatus
 				},
+				{ label: 'Results and standings', icon: ListOrdered, status: eventCapabilityStatus },
 				{ label: 'Ticketing', icon: Ticket, status: 'Planned' }
 			]
 		},
 		{
-			label: 'Sponsors and finance',
+			id: 'sales',
+			label: 'Sales & Sponsorships',
 			icon: HandCoins,
 			tint: 'finance',
-			description: 'Track sponsorship agreements and review organization expenses in one place.',
 			details: [
 				{ label: 'Sponsorship tracking', icon: HandCoins, status: 'Available' },
-				{ label: 'Fundraising and donations', icon: HeartHandshake, status: 'Planned' },
-				{ label: 'Reimbursements and expenses', icon: CircleDollarSign, status: 'Available' }
+				{ label: 'Fundraising and donations', icon: HeartHandshake, status: 'Planned' }
 			]
 		},
 		{
-			label: 'Results and communications',
-			icon: RadioTower,
-			tint: 'results',
-			description: 'Review results, publish standings, and share public event pages with fans.',
+			id: 'finance',
+			label: 'Finance & Accounting',
+			icon: CircleDollarSign,
+			tint: 'finance',
 			details: [
-				{
-					label: 'Results and standings',
-					icon: ListOrdered,
-					status: activity.availability === 'Available setup' ? 'Available' : 'Exploratory'
-				},
+				{ label: 'Reimbursements and expenses', icon: CircleDollarSign, status: 'Available' },
+				{ label: 'Accounting tools', icon: ClipboardList, status: 'Planned' }
+			]
+		},
+		{
+			id: 'marketing',
+			label: 'Marketing & Media',
+			icon: Megaphone,
+			tint: 'results',
+			details: [
 				{ label: 'Public event pages', icon: Globe, status: 'Available' },
 				{ label: 'Marketing tools', icon: Megaphone, status: 'Planned' }
 			]
 		}
 	]);
+	const overviewDetail = $derived(overview.find(({ id }) => id === selectedOverview));
 
 	const organizationSentence = $derived(
 		activity.id === 'disc-golf'
@@ -1065,8 +1072,8 @@
 	function selectActivity(example: CatalogExample) {
 		playing = false;
 		collapsedBranches = [];
-		collapsedOverview = [];
-		pageLevel = 'event';
+		selectedOverview = null;
+		pageLevel = 'organization';
 		selectedExample = example;
 	}
 
@@ -1077,7 +1084,7 @@
 		}
 		selectedExample = null;
 		collapsedBranches = [];
-		collapsedOverview = [];
+		selectedOverview = null;
 		pageLevel = 'organization';
 		// Restart the guided sequence at its opening scene, the organization overview.
 		index = 0;
@@ -1088,11 +1095,9 @@
 		}
 	}
 
-	function toggleOverview(label: string) {
+	function toggleOverview(id: string) {
 		playing = false;
-		collapsedOverview = collapsedOverview.includes(label)
-			? collapsedOverview.filter((item) => item !== label)
-			: [...collapsedOverview, label];
+		selectedOverview = selectedOverview === id ? null : id;
 	}
 
 	function openEvents() {
@@ -1106,7 +1111,7 @@
 	function returnToOrganization() {
 		playing = false;
 		collapsedBranches = [];
-		collapsedOverview = [];
+		selectedOverview = null;
 		selectedExample = activity;
 		pageLevel = 'organization';
 	}
@@ -1246,155 +1251,21 @@
 				</div>
 			{/if}
 
-			{#if view === 'organization'}
-				<section
-					id={`${chartId}-demo`}
-					class="demo organization-demo mt-5"
-					aria-labelledby="demo-title"
-				>
-					<div class="demo-header">
-						<div>
-							<h2 id="demo-title" class="text-sm font-semibold text-[var(--landing-accent)]">
-								Organization overview
-							</h2>
-							<div class="mt-1 flex flex-wrap items-center gap-2">
+			<section
+				id={`${chartId}-demo`}
+				class="demo organization-demo mt-5"
+				class:event-detail-panel={view === 'event'}
+				aria-labelledby="demo-title"
+			>
+				<div class="demo-header">
+					<div class="min-w-0 flex-1">
+						<h2 id="demo-title" class="text-sm font-semibold text-[var(--landing-accent)]">
+							{view === 'organization' ? 'Organization Design Studio' : 'Event detail'}
+						</h2>
+						<div class="mt-1 flex flex-wrap items-center gap-2">
+							{#if view === 'organization'}
 								<p class="text-lg font-semibold">{activity.label} › Organization</p>
-								<span
-									class="example-status status-label"
-									class:planned={activity.availability === 'Planned'}>{activity.availability}</span
-								>
-							</div>
-						</div>
-						{#if demoActivityId}
-							<div class="shrink-0">
-								<Button variant="outline" size="sm" bind:ref={tryDemoButton} onclick={openDemo}>
-									<Play aria-hidden="true" /> Try a demo
-								</Button>
-							</div>
-						{/if}
-					</div>
-					{#if demoOpen}
-						<OrganizationPlayground
-							bind:open={demoOpen}
-							onClose={closeDemo}
-							activityId={demoActivityId ?? 'disc-golf'}
-							mode={demoMode}
-						/>
-					{/if}
-					<div class="demo-body">
-						<div class="setup">
-							<h3 class="mb-2 text-sm font-semibold text-[var(--landing-accent)]">
-								Organization setup
-							</h3>
-							<p class="text-lg leading-snug font-medium">“{organizationSentence}”</p>
-							<p class="mt-4 text-sm text-[var(--landing-secondary-ink)]">
-								Choose a category to explore. Event estimates appear with event details.
-							</p>
-						</div>
-						<div class="chart">
-							<h3 class="chart-root">{activity.label} organization</h3>
-							<ul class="branches" style:--branch-count={overview.length}>
-								{#each overview as category, categoryIndex (category.label)}
-									{@const Icon = category.icon}
-									{@const expanded = !collapsedOverview.includes(category.label)}
-									{@const isEvents = category.label === 'Events'}
-									{@const panelId = `${chartId}-overview-${categoryIndex}`}
-									<li class="branch tint-{category.tint}">
-										<div class="branch-card">
-											{#if isEvents}
-												<button type="button" class="branch-summary" onclick={openEvents}>
-													<Icon class="size-4" aria-hidden="true" />
-													{category.label}
-													<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
-												</button>
-											{:else}
-												<button
-													type="button"
-													class="branch-summary"
-													aria-expanded={expanded}
-													aria-controls={panelId}
-													onclick={() => toggleOverview(category.label)}
-												>
-													<Icon class="size-4" aria-hidden="true" />
-													{category.label}
-													<ChevronDown class="size-3.5 shrink-0" aria-hidden="true" />
-												</button>
-											{/if}
-											<ul class="feature-list overview-features" aria-label={category.label}>
-												{#each category.details as detail (detail.label)}
-													<li class="feature">
-														<detail.icon class="size-4 shrink-0" aria-hidden="true" />
-														<span>{detail.label}</span>
-														<span class="status-label" class:planned={detail.status === 'Planned'}
-															>{detail.status}</span
-														>
-													</li>
-												{/each}
-											</ul>
-											{#if !isEvents}
-												<p id={panelId} class="branch-content" hidden={!expanded}>
-													{category.description}
-												</p>
-											{/if}
-										</div>
-									</li>
-								{/each}
-							</ul>
-							<p class="chart-note">Open Events for event setup and the illustrative estimate.</p>
-						</div>
-					</div>
-					<div class="playback">
-						<p
-							class="text-sm font-medium text-[var(--landing-secondary-ink)]"
-							aria-live={playing ? 'off' : 'polite'}
-							aria-atomic="true"
-						>
-							{#if selectedExample}
-								Activity example · Organization
 							{:else}
-								Step {index + 1} of {tourLength}
-							{/if}
-							<span class="sr-only"
-								>. {activity.label} organization overview. {activity.availability}.</span
-							>
-						</p>
-						<div class="flex flex-wrap gap-2">
-							{#if selectedExample}
-								<Button variant="outline" size="sm" onclick={() => toggleTour()}
-									><Play aria-hidden="true" /> Resume tour</Button
-								>
-							{:else}
-								<Button variant="outline" size="sm" onclick={() => step(-1)}>
-									<ArrowLeft aria-hidden="true" /> Previous
-								</Button>
-								{#if !reducedMotion}
-									<Button variant="outline" size="sm" onclick={toggleTour}>
-										{#if playing}
-											<Pause aria-hidden="true" /> Pause
-										{:else}
-											<Play aria-hidden="true" /> Play
-										{/if}
-									</Button>
-								{/if}
-								<Button variant="outline" size="sm" bind:ref={nextButton} onclick={() => step(1)}>
-									Next <ArrowRight aria-hidden="true" />
-								</Button>
-							{/if}
-						</div>
-					</div>
-				</section>
-			{:else}
-				<section
-					id={`${chartId}-demo`}
-					class="demo event-detail-panel mt-5"
-					aria-labelledby="demo-title"
-				>
-					<div class="demo-header">
-						<div>
-							<h2 id="demo-title" class="text-sm font-semibold text-[var(--landing-accent)]">
-								Event detail
-							</h2>
-							<div class="mt-1 flex flex-wrap items-center gap-2">
 								<p class="text-lg font-semibold">
 									{activity.label} ›
 									<button class="breadcrumb-button" onclick={returnToOrganization}
@@ -1402,35 +1273,27 @@
 									>
 									› {scene.event}
 								</p>
-								<span
-									class="example-status status-label"
-									class:planned={activity.availability === 'Planned'}>{activity.availability}</span
-								>
-							</div>
+							{/if}
+							<span
+								class="example-status status-label"
+								class:planned={activity.availability === 'Planned'}>{activity.availability}</span
+							>
 						</div>
-
-						<div class="estimate">
-							<p class="text-sm font-medium">Illustrative monthly estimate</p>
-							<p class="mt-1 font-medium">
-								<strong class="text-2xl leading-none tracking-tight"
-									>${enabledCount * monthlyRatePerFeature}</strong
-								><span class="text-sm">/month</span>
+						{#if view === 'organization'}
+							<p class="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--landing-secondary-ink)]">
+								“{organizationSentence}”
 							</p>
-							<p class="mt-1 text-sm">
-								{enabledCount} enabled features × ${monthlyRatePerFeature}/month
+							<p class="mt-1 text-sm font-medium text-[var(--landing-ink)]">
+								{#if 'teamCount' in scene}
+									{`${scene.teamCount * scene.teamSize} planned athlete spots`}
+								{:else if 'participantCount' in scene}
+									{`${scene.participantCount} planned participant spots`}
+								{:else}
+									{scene.capacity}
+								{/if}
 							</p>
-						</div>
-					</div>
-
-					{#if eventDetailVisible}
-						<div class="event-detail-connector" aria-hidden="true"></div>
-					{/if}
-					<div class="demo-body event-detail-body">
-						<div class="setup">
-							<h3 class="mb-2 text-sm font-semibold text-[var(--landing-accent)]">
-								Setup sentence
-							</h3>
-							<p class="text-lg leading-snug font-medium">
+						{:else}
+							<p class="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--landing-secondary-ink)]">
 								{#if scene.sentence}
 									“{scene.sentence}”
 								{:else if 'teamCount' in scene}
@@ -1445,9 +1308,92 @@
 										>{/key}
 								{/if}
 							</p>
-							<p class="mt-4 text-sm text-[var(--landing-secondary-ink)]">{capacity}</p>
+							<p class="mt-1 text-sm font-medium text-[var(--landing-ink)]">{capacity}</p>
+						{/if}
+					</div>
+					{#if demoActivityId && view === 'organization'}
+						<div class="shrink-0">
+							<Button variant="outline" size="sm" bind:ref={tryDemoButton} onclick={openDemo}>
+								<Play aria-hidden="true" /> Try a demo
+							</Button>
 						</div>
-
+					{/if}
+					{#if view !== 'organization'}
+						<div class="estimate">
+							<p class="text-sm font-medium">Illustrative monthly estimate</p>
+							<p class="mt-1 font-medium">
+								<strong class="text-2xl leading-none tracking-tight"
+									>${enabledCount * monthlyRatePerFeature}</strong
+								><span class="text-sm">/month</span>
+							</p>
+							<p class="mt-1 text-sm">
+								{enabledCount} enabled features × ${monthlyRatePerFeature}/month
+							</p>
+						</div>
+					{/if}
+				</div>
+				{#if demoOpen}
+					<OrganizationPlayground
+						bind:open={demoOpen}
+						onClose={closeDemo}
+						activityId={demoActivityId ?? 'disc-golf'}
+						mode={demoMode}
+					/>
+				{/if}
+				{#if view === 'organization'}
+					<div class="demo-body">
+						<div class="chart">
+							<h3 class="chart-root">{activity.label} organization</h3>
+							<ul class="branches overview-branches" style:--branch-count={overview.length}>
+								{#each overview as category (category.id)}
+									<li class="branch tint-{category.tint}">
+										<button
+											type="button"
+											id={`${chartId}-overview-${category.id}`}
+											class="branch-summary"
+											aria-expanded={selectedOverview === category.id}
+											aria-controls={`${chartId}-overview-detail`}
+											onfocus={() => (playing = false)}
+											onclick={() => toggleOverview(category.id)}
+										>
+											<category.icon class="size-4 shrink-0" aria-hidden="true" />
+											<span>{category.label}</span>
+											<ChevronDown class="size-3.5 shrink-0" aria-hidden="true" />
+										</button>
+									</li>
+								{/each}
+							</ul>
+							<div id={`${chartId}-overview-detail`} hidden={!overviewDetail}>
+								{#if overviewDetail}
+									<section
+										class="branch-content overview-detail tint-{overviewDetail.tint}"
+										aria-labelledby={`${chartId}-overview-${overviewDetail.id}`}
+									>
+										<h4 class="text-sm font-semibold">{overviewDetail.label}</h4>
+										<ul class="feature-list overview-features">
+											{#each overviewDetail.details as detail (detail.label)}
+												<li class="feature">
+													<detail.icon class="size-4 shrink-0" aria-hidden="true" />
+													<span>{detail.label}</span>
+													<span class="status-label" class:planned={detail.status !== 'Available'}
+														>{detail.status}</span
+													>
+												</li>
+											{/each}
+										</ul>
+										{#if overviewDetail.id === 'events'}
+											<Button variant="outline" size="sm" class="mt-2" onclick={openEvents}>
+												Open event setup and estimate
+												<ArrowRight aria-hidden="true" />
+											</Button>
+										{/if}
+									</section>
+								{/if}
+							</div>
+						</div>
+					</div>
+				{:else}
+					<div class="demo-body event-detail-body">
 						<div class="chart event-chart">
 							<h3 class="chart-root">Run your event</h3>
 							<ul class="branches" style:--branch-count={branches.length}>
@@ -1510,49 +1456,52 @@
 							<p class="chart-note">Branch details are outside the estimate.</p>
 						</div>
 					</div>
-
-					<div class="playback">
-						<p
-							class="text-sm font-medium text-[var(--landing-secondary-ink)]"
-							aria-live={playing ? 'off' : 'polite'}
-							aria-atomic="true"
+				{/if}
+				<div class="playback">
+					<p
+						class="text-sm font-medium text-[var(--landing-secondary-ink)]"
+						aria-live={playing ? 'off' : 'polite'}
+						aria-atomic="true"
+					>
+						{#if selectedExample}
+							Activity example · {view === 'organization' ? 'Organization' : scene.event}
+						{:else}
+							Step {index + 1} of {tourLength}
+						{/if}
+						<span class="sr-only"
+							>. {activity.label}
+							{view === 'organization' ? 'organization overview' : scene.event}. {activity.availability}.
+							{#if view === 'event'}
+								{capacity}. {enabledCount} enabled features at ${enabledCount *
+									monthlyRatePerFeature} per month.
+							{/if}</span
 						>
-							{#if selectedExample}
-								Activity example
-							{:else}
-								Step {index + 1} of {tourLength}
-							{/if}
-							<span class="sr-only"
-								>. {activity.label}, {scene.event}. {activity.availability}. {capacity}. {enabledCount}
-								enabled features at ${enabledCount * monthlyRatePerFeature} per month.</span
-							>
-						</p>
-						<div class="flex flex-wrap gap-2">
-							{#if !selectedExample}
-								<Button variant="outline" size="sm" onclick={() => step(-1)}>
-									<ArrowLeft aria-hidden="true" /> Previous
-								</Button>
-							{/if}
-							{#if selectedExample || !reducedMotion}
-								<Button variant="outline" size="sm" onclick={toggleTour}>
-									{#if selectedExample}
-										<Play aria-hidden="true" /> Resume tour
-									{:else if playing}
-										<Pause aria-hidden="true" /> Pause
-									{:else}
-										<Play aria-hidden="true" /> Play
-									{/if}
-								</Button>
-							{/if}
-							{#if !selectedExample}
-								<Button variant="outline" size="sm" bind:ref={nextButton} onclick={() => step(1)}>
-									Next <ArrowRight aria-hidden="true" />
-								</Button>
-							{/if}
-						</div>
+					</p>
+					<div class="flex flex-wrap gap-2">
+						{#if !selectedExample}
+							<Button variant="outline" size="sm" onclick={() => step(-1)}>
+								<ArrowLeft aria-hidden="true" /> Previous
+							</Button>
+						{/if}
+						{#if selectedExample || !reducedMotion}
+							<Button variant="outline" size="sm" onclick={toggleTour}>
+								{#if selectedExample}
+									<Play aria-hidden="true" /> Resume tour
+								{:else if playing}
+									<Pause aria-hidden="true" /> Pause
+								{:else}
+									<Play aria-hidden="true" /> Play
+								{/if}
+							</Button>
+						{/if}
+						{#if !selectedExample}
+							<Button variant="outline" size="sm" bind:ref={nextButton} onclick={() => step(1)}>
+								Next <ArrowRight aria-hidden="true" />
+							</Button>
+						{/if}
 					</div>
-				</section>
-			{/if}
+				</div>
+			</section>
 
 			<div class="mt-7 text-center">
 				<Button
@@ -1756,10 +1705,13 @@
 		border: 1px solid var(--landing-rule);
 		border-radius: 1.25rem;
 		background: color-mix(in oklab, white 70%, var(--landing-light));
+		box-shadow: 0 1rem 3rem -2rem var(--landing-accent);
 	}
 
-	.demo {
-		box-shadow: 0 1rem 3rem -2rem var(--landing-accent);
+	.event-detail-panel {
+		position: relative;
+		isolation: isolate;
+		overflow: clip;
 	}
 
 	.demo-header,
@@ -1783,17 +1735,10 @@
 	}
 
 	.demo-body {
-		display: grid;
+		display: block;
+		width: 100%;
 		gap: 1.25rem;
 		padding: 1rem;
-	}
-
-	.setup {
-		align-self: start;
-		padding: 1rem;
-		border: 1px solid var(--landing-rule);
-		border-radius: 0.875rem;
-		background: white;
 	}
 
 	mark {
@@ -1804,38 +1749,28 @@
 	}
 
 	.chart {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		width: 100%;
 		min-width: 0;
-	}
-
-	.event-detail-panel .demo-body {
-		position: relative;
-	}
-
-	.event-detail-connector {
-		position: absolute;
-		top: 1rem;
-		left: 50%;
-		width: min(18rem, 38vw);
-		height: 1.2rem;
-		border-top: 1px solid var(--landing-accent);
-		border-left: 1px solid var(--landing-accent);
-		border-radius: 0 0 0 1rem;
-		transform: translateX(-50%);
-		pointer-events: none;
 	}
 
 	.event-detail-body {
 		position: relative;
+		z-index: 1;
+		width: 100%;
 	}
 
-	.event-detail-body .setup,
 	.event-detail-body .event-chart {
 		position: relative;
 		z-index: 1;
+		width: 100%;
 	}
 
 	.chart-root {
 		position: relative;
+		display: inline-block;
 		width: fit-content;
 		margin: 0 auto 0.875rem;
 		padding: 0.375rem 0.75rem;
@@ -1844,12 +1779,14 @@
 		color: var(--landing-accent-ink);
 		font-size: 0.875rem;
 		font-weight: 650;
+		text-align: center;
 	}
 
 	.chart-root::after {
 		position: absolute;
 		top: 100%;
 		left: 50%;
+		transform: translateX(-50%);
 		height: 0.875rem;
 		border-left: 1px solid var(--landing-accent);
 		content: '';
@@ -1859,11 +1796,14 @@
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 0.65rem 0;
+		width: 100%;
+		max-width: 100%;
 	}
 
 	.branch {
 		position: relative;
 		min-width: 0;
+		width: 100%;
 		padding-inline: 0.1875rem;
 		--tint: var(--landing-accent);
 		--tint-soft: var(--landing-light);
@@ -2013,6 +1953,28 @@
 		color: color-mix(in oklab, var(--tint, var(--landing-accent)) 60%, white);
 	}
 
+	.overview-detail {
+		margin: 0.65rem 0.1875rem 0;
+	}
+
+	.overview-features li + li {
+		margin-top: 0;
+		padding-top: 0.35rem;
+		border-top-color: var(--landing-rule);
+	}
+
+	.overview-branches .branch-summary[aria-expanded='true'] {
+		border-color: var(--tint);
+		box-shadow: inset 0 0 0 1px var(--tint);
+	}
+
+	.overview-branches .branch-summary {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		height: 100%;
+		overflow-wrap: anywhere;
+	}
+
 	.overview-features .status-label {
 		margin-left: auto;
 	}
@@ -2039,9 +2001,6 @@
 		.demo-body {
 			padding-inline: 1.5rem;
 		}
-		.demo-body {
-			grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
-		}
 		.estimate {
 			text-align: right;
 		}
@@ -2052,14 +2011,8 @@
 			padding-inline: 0.65rem;
 			font-size: 0.875rem;
 		}
-		.event-detail-body {
-			grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
-		}
-		.event-detail-connector {
-			left: 32%;
-			top: 0.9rem;
-			width: min(15rem, 26vw);
-			transform: none;
+		.demo-header {
+			align-items: flex-start;
 		}
 	}
 
@@ -2067,17 +2020,60 @@
 		.event-detail-body {
 			grid-template-columns: 1fr;
 		}
-		.event-detail-connector {
-			left: 18%;
-			top: 0.5rem;
-			width: min(11rem, 40vw);
-			height: 1.1rem;
+	}
+
+	@media (max-width: 63.9375rem) {
+		.overview-branches {
+			position: relative;
+			grid-template-columns: minmax(0, 1fr);
+			margin-top: -0.875rem;
+			padding: 0.875rem 0 0 1rem;
+		}
+
+		.overview-branches::before {
+			position: absolute;
+			inset: 0 auto auto 0.375rem;
+			width: calc(50% - 0.375rem);
+			border-top: 1px solid var(--landing-accent);
+			content: '';
+		}
+
+		.overview-branches .branch {
+			padding-top: 0;
+		}
+
+		.overview-branches .branch:nth-child(n)::before {
+			position: absolute;
+			inset: -0.65rem auto 0 -0.625rem;
+			border-top: 0;
+			border-left: 1px solid var(--landing-accent);
+			content: '';
+		}
+
+		.overview-branches .branch:first-child::before {
+			top: -0.875rem;
+		}
+
+		.overview-branches .branch:last-child::before {
+			bottom: 50%;
+		}
+
+		.overview-branches .branch:nth-child(n)::after {
+			position: absolute;
+			top: 50%;
+			left: -0.625rem;
+			width: 1rem;
+			height: 0;
+			border-top: 1px solid var(--landing-accent);
+			border-left: 0;
+			content: '';
 		}
 	}
 
 	@media (min-width: 64rem) {
 		.branches {
 			grid-template-columns: repeat(var(--branch-count), minmax(0, 1fr));
+			max-width: none;
 		}
 
 		.branch:nth-child(n) {
