@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+
 	type DemoAvailability = 'Available setup' | 'Exploratory' | 'Planned';
 
 	type DemoPreset = {
@@ -365,8 +367,14 @@
 	} = $props();
 
 	const isCustom = $derived(mode === 'custom');
-	/** Demo activity selection; initialized from the clicked catalog activity. */
-	let demoActivity = $state(presets[activityId] ? activityId : 'disc-golf');
+	/** Match the selected landing-page activity without resetting local edits. */
+	let demoActivity = $state<string>('disc-golf');
+	$effect(() => {
+		const nextActivity = presets[activityId] ? activityId : 'disc-golf';
+		if (untrack(() => demoActivity) !== nextActivity) {
+			demoActivity = nextActivity;
+		}
+	});
 	const activePreset = $derived(presets[demoActivity] ?? presets['disc-golf']);
 	const uid = $props.id();
 
@@ -506,6 +514,10 @@
 	const selectedPackageFeatures = $derived(
 		availablePackageFeatures.filter((feature) => customSelectedFeatures.includes(feature.id))
 	);
+	const allPackageFeaturesSelected = $derived(
+		availablePackageFeatures.length > 0 &&
+			availablePackageFeatures.every((feature) => customSelectedFeatures.includes(feature.id))
+	);
 	/** Illustrative only, matching the landing demo's flat per-feature rate. */
 	const illustrativeMonthlyEstimate = $derived(selectedPackageFeatures.length * 10);
 
@@ -514,6 +526,7 @@
 	}
 
 	function selectWholePackage() {
+		if (allPackageFeaturesSelected) return;
 		customSelectedFeatures = dedupeFeatureSelection(
 			availablePackageFeatures.map((feature) => feature.id)
 		);
@@ -1473,10 +1486,26 @@
 							</p>
 							<button
 								type="button"
-								class="rounded-full border border-[var(--landing-rule)] px-3 py-1.5 text-sm font-medium text-[var(--landing-accent)] transition hover:bg-white"
+								class="rounded-full border border-[var(--landing-rule)] px-3 py-1.5 text-sm font-medium text-[var(--landing-accent)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
 								onclick={selectWholePackage}
+								disabled={allPackageFeaturesSelected}
 							>
-								Add the whole package
+								{#if allPackageFeaturesSelected}
+									<span class="inline-flex items-center gap-1.5">
+										<svg viewBox="0 0 20 20" fill="none" class="size-4" aria-hidden="true">
+											<path
+												d="M5 10.5 8.25 13.75 15 7"
+												stroke="currentColor"
+												stroke-width="1.8"
+												stroke-linecap="round"
+												stroke-linejoin="round"
+											/>
+										</svg>
+										Whole package added
+									</span>
+								{:else}
+									Add the whole package
+								{/if}
 							</button>
 						</div>
 						<div class="grid gap-2 sm:grid-cols-2">
