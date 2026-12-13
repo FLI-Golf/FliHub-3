@@ -16,7 +16,7 @@
 		Play,
 		Layers
 	} from 'lucide-svelte';
-	import PublicLanding from '$lib/components/PublicLanding.svelte';
+	import CorporateLanding from '$lib/components/CorporateLanding.svelte';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { buildStatus } from '$lib/data/build-status';
@@ -87,19 +87,13 @@
 			name="description"
 			content="Manage your golf organization, prepare events, publish reviewed results, and run private fantasy drafts. Explore available workflows and upcoming plans."
 		/>
-	{:else}
-		<title>FliHub — Build around your event</title>
-		<meta
-			name="description"
-			content="Explore event setup for leagues and community events, from teams and scorecards to registration and fundraising."
-		/>
 	{/if}
 </svelte:head>
 
 {#if data.user}
 	{@render signedInHome()}
 {:else}
-	<PublicLanding />
+	<CorporateLanding />
 {/if}
 
 {#snippet disclosure()}

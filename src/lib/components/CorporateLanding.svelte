@@ -14,9 +14,8 @@
 		CheckCircle2
 	} from 'lucide-svelte';
 	import LandingFrame from '$lib/components/LandingFrame.svelte';
-	import type { PageProps } from './$types';
-
-	let { data }: PageProps = $props();
+	import { resolve } from '$app/paths';
+	import { Button } from '$lib/components/ui/button/index.js';
 
 	const divisions = [
 		{
@@ -93,8 +92,14 @@
 	}
 </script>
 
-<svelte:head><title>Group Strategy | FliHub</title></svelte:head>
-<LandingFrame strategy signedIn={Boolean(data.user)}>
+<svelte:head
+	><title>FG Sports &amp; Media Group Inc. — One group. Connected businesses.</title>
+	<meta
+		name="description"
+		content="Explore the intended operating model for FG Sports &amp; Media Group Inc. and how FliHub, fantasy gaming, professional disc golf and team apparel connect."
+	/>
+</svelte:head>
+<LandingFrame corporate>
 	<main class="mx-auto w-full max-w-6xl px-4 pt-9 pb-20 sm:px-8">
 		<div class="text-center">
 			<p class="eyebrow">Intended operating model</p>
@@ -149,6 +154,13 @@
 						<active.icon size={20} aria-hidden="true" />{active.name}
 					</h3>
 					<p>{active.purpose}</p>
+					{#if active === hub}
+						<Button
+							href={resolve('/flihub')}
+							class="explore mt-4 min-h-11 rounded-full bg-[var(--gaming)] px-5 text-[var(--surface)] hover:bg-[var(--gaming)] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--gaming)]"
+							>Explore FliHub <ArrowRight aria-hidden="true" /></Button
+						>
+					{/if}
 				</div>
 				<div>
 					<h3 class="font-semibold">How it connects</h3>
@@ -185,6 +197,23 @@
 </LandingFrame>
 
 <style>
+	@media (prefers-reduced-motion: no-preference) {
+		.studio :global(.explore) {
+			animation: glow 4s ease-in-out infinite;
+		}
+		.studio :global(.explore:is(:hover, :focus)) {
+			animation-play-state: paused;
+		}
+		@keyframes glow {
+			0%,
+			100% {
+				box-shadow: 0 3px 10px color-mix(in srgb, var(--gaming) 18%, transparent);
+			}
+			50% {
+				box-shadow: 0 3px 22px 5px color-mix(in srgb, var(--gaming) 38%, transparent);
+			}
+		}
+	}
 	p {
 		color: var(--landing-secondary-ink);
 		line-height: 1.6;
@@ -204,9 +233,7 @@
 		background: var(--surface);
 		border: 1px solid var(--landing-rule);
 		border-radius: 1.5rem;
-		box-shadow:
-			0 12px 32px #10223d0a,
-			0 2px 5px #10223d06;
+		box-shadow: var(--panel-shadow);
 	}
 	.studio {
 		overflow: hidden;
@@ -225,7 +252,7 @@
 				color-mix(in srgb, var(--golf) 9%, transparent),
 				transparent 50%
 			),
-			radial-gradient(var(--landing-rule) 0.8px, transparent 1px) center/18px 18px;
+			var(--chart-grid);
 	}
 	.parent,
 	.chart h3,
@@ -249,12 +276,10 @@
 	}
 	.parent,
 	.stage {
-		background: linear-gradient(135deg, #455369, #192333 85%);
+		background: var(--root-fill);
 		color: white;
 		border: 1px solid #65738a;
-		box-shadow:
-			inset 0 1px #ffffff26,
-			0 5px 14px #0c192326;
+		box-shadow: var(--root-shadow);
 	}
 	.parent {
 		letter-spacing: -0.02em;
