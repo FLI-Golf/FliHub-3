@@ -29,7 +29,7 @@
 	/>
 </svelte:head>
 
-{#if page.route.id === '/' && !data.user}
+{#if (page.route.id === '/' && !data.user) || page.route.id === '/group-strategy'}
 	{@render children()}
 {:else}
 	{@render sharedShell()}
