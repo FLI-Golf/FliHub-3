@@ -44,7 +44,7 @@
 	} from 'lucide-svelte';
 	import { activities } from '$lib/setup/preview';
 	import { resolve } from '$app/paths';
-	import logoIcon from '#lib/assets/logos/logo_f.png';
+	import LandingFrame from './LandingFrame.svelte';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import OrganizationPlayground from '$lib/components/OrganizationPlayground.svelte';
 
@@ -1150,28 +1150,7 @@
 	</button>
 {/snippet}
 
-<div class="landing flex min-h-svh flex-col">
-	<header class="relative z-10 border-b border-[var(--landing-rule)]">
-		<div class="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-3 sm:px-8">
-			<a
-				href={resolve('/')}
-				class="inline-flex min-h-11 items-center gap-2.5 rounded-md text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--landing-accent)]"
-			>
-				<img src={logoIcon} alt="" width="438" height="197" class="h-auto w-11 rounded-sm" />
-				FliHub
-			</a>
-			<nav aria-label="Account">
-				<Button
-					variant="outline"
-					href={resolve('/(auth)/login')}
-					class="h-11 rounded-full border-[var(--landing-rule)] bg-transparent px-5 text-[var(--landing-ink)] hover:bg-[var(--landing-light)] hover:text-[var(--landing-ink)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--landing-accent)]"
-				>
-					Sign in
-				</Button>
-			</nav>
-		</div>
-	</header>
-
+<LandingFrame>
 	<main class="hero relative flex-1 px-4 pt-7 pb-20 sm:px-8 sm:pt-9 sm:pb-24">
 		<div class="relative mx-auto max-w-6xl">
 			<h1 class="headline mx-auto text-center text-balance">Build FliHub around your event.</h1>
@@ -1513,31 +1492,9 @@
 			</div>
 		</div>
 	</main>
-</div>
+</LandingFrame>
 
 <style>
-	/* Hallmark Refract, glass and pool. Public landing tokens stay local to this page. */
-	.landing {
-		--landing-paper: oklch(98.2% 0.006 95);
-		--landing-ink: oklch(23% 0.035 245);
-		--landing-secondary-ink: oklch(36% 0.035 245);
-		--landing-rule: oklch(88% 0.015 230);
-		--landing-accent: oklch(48% 0.11 234);
-		--landing-accent-hover: oklch(42% 0.11 236);
-		--landing-accent-ink: oklch(99% 0.003 95);
-		--landing-light: oklch(94% 0.025 220);
-
-		background: var(--landing-paper);
-		color: var(--landing-ink);
-	}
-
-	.headline {
-		font-size: clamp(2.5rem, 4.1vw, 3.75rem);
-		font-weight: 550;
-		letter-spacing: -0.052em;
-		line-height: 1.02;
-	}
-
 	.hero::before {
 		position: absolute;
 		inset: auto 0 0;
