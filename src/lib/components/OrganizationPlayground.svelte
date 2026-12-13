@@ -780,6 +780,7 @@
 	});
 
 	type DiagramNode = {
+		tone?: 'gaming' | 'golf' | 'landing-accent' | 'marketing';
 		label: string;
 		planned?: boolean;
 		children?: DiagramNode[];
@@ -844,6 +845,7 @@
 		if (customSelectedFeatures.includes('sales-department')) {
 			departments.push({
 				label: 'Sales department',
+				tone: 'golf',
 				planned: true,
 				children: [
 					{ label: 'Sponsorship pipeline', planned: true },
@@ -854,6 +856,7 @@
 		if (customSelectedFeatures.includes('marketing-department')) {
 			departments.push({
 				label: 'Marketing department',
+				tone: 'marketing',
 				planned: true,
 				children: [
 					{ label: 'Campaign calendar', planned: true },
@@ -864,6 +867,7 @@
 		if (customSelectedFeatures.includes('accounting-department')) {
 			departments.push({
 				label: 'Accounting department',
+				tone: 'golf',
 				planned: true,
 				children: [
 					{ label: 'Budgets and expenses', planned: true },
@@ -878,6 +882,7 @@
 		if (customSelectedFeatures.includes('ticketing')) {
 			children.push({
 				label: 'Ticketing',
+				tone: 'landing-accent',
 				planned: true,
 				children: [{ label: 'General admission · illustrative tier', planned: true }]
 			});
@@ -922,11 +927,15 @@
 			}
 		}
 		if (sponsors.length > 0) {
-			children.push({ label: 'Sponsors', planned: true, children: sponsors });
+			children.push({ label: 'Sponsors', tone: 'golf', planned: true, children: sponsors });
 		}
 
 		// Events branch last so it sits next to the connector into the event diagram.
-		children.push({ label: 'Events', children: [{ label: customEventRootLabel }] });
+		children.push({
+			label: 'Events',
+			tone: 'landing-accent',
+			children: [{ label: customEventRootLabel }]
+		});
 
 		return root;
 	});
@@ -972,6 +981,7 @@
 		if (customSelectedFeatures.includes('fundraising')) {
 			children.push({
 				label: 'Fundraising & donations',
+				tone: 'golf',
 				planned: true,
 				children: [{ label: 'Donation tracking toward the goal', planned: true }]
 			});
@@ -1028,7 +1038,7 @@
 </script>
 
 {#snippet diagramNode(node: DiagramNode)}
-	<li>
+	<li style:--tone={node.tone ? `var(--${node.tone})` : undefined}>
 		<div class="flex flex-wrap items-center gap-2">
 			<span>{node.label}</span>
 			{#if node.planned}
@@ -1039,7 +1049,7 @@
 			{/if}
 		</div>
 		{#if node.children?.length}
-			<ul class="mt-2 space-y-2 border-l border-[var(--landing-rule)] pl-4">
+			<ul class="children">
 				{#each node.children as child (child.label)}
 					{@render diagramNode(child)}
 				{/each}
@@ -1051,7 +1061,7 @@
 {#if open}
 	{#if !isCustom}
 		<div
-			class="playground-panel mt-5 rounded-2xl border border-[var(--landing-rule)] bg-white/85 p-4 shadow-[0_16px_42px_rgba(15,23,42,0.08)] backdrop-blur-sm"
+			class="playground-panel mt-5 rounded-2xl border border-[var(--landing-rule)] bg-background/85 p-4 shadow-[var(--panel-shadow)] backdrop-blur-sm"
 			role="dialog"
 			aria-label="Organization playground"
 			aria-modal="false"
@@ -1087,7 +1097,7 @@
 				<div class="mt-2 grid gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
 					{#each demoActivityOptions as option (option.id)}
 						<label
-							class="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--landing-rule)] bg-white px-3 py-2 text-sm text-[var(--landing-ink)] transition hover:bg-[var(--landing-light)]"
+							class="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--landing-rule)] bg-background px-3 py-2 text-sm text-[var(--landing-ink)] transition hover:bg-[var(--landing-light)]"
 							class:border-[var(--landing-accent)]={demoActivity === option.id}
 							class:bg-[var(--landing-light)]={demoActivity === option.id}
 						>
@@ -1140,7 +1150,7 @@
 								{tournamentName.trim() || activePreset.tournamentName}
 							</p>
 						</div>
-						<div class="rounded-lg border border-[var(--landing-rule)] bg-white/80 p-3">
+						<div class="rounded-lg border border-[var(--landing-rule)] bg-background/80 p-3">
 							<p
 								class="text-xs font-medium tracking-[0.12em] text-[var(--landing-secondary-ink)] uppercase"
 							>
@@ -1158,7 +1168,7 @@
 						<span>Organization name</span>
 						<input
 							bind:value={organizationName}
-							class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition placeholder:text-[var(--landing-secondary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+							class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition placeholder:text-[var(--landing-secondary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 							placeholder={activePreset.organizationName}
 						/>
 					</label>
@@ -1167,7 +1177,7 @@
 						<span>Event name</span>
 						<input
 							bind:value={tournamentName}
-							class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition placeholder:text-[var(--landing-secondary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+							class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition placeholder:text-[var(--landing-secondary-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 							placeholder={activePreset.tournamentName}
 						/>
 					</label>
@@ -1180,7 +1190,7 @@
 							min={1}
 							max={activePreset.maxPrimary}
 							step={1}
-							class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+							class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 						/>
 						{#if primaryGuidance}
 							<p class="text-sm text-amber-700">{primaryGuidance}</p>
@@ -1195,7 +1205,7 @@
 							min={1}
 							max={activePreset.maxSecondary}
 							step={1}
-							class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+							class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 						/>
 						{#if secondaryGuidance}
 							<p class="text-sm text-amber-700">{secondaryGuidance}</p>
@@ -1223,7 +1233,7 @@
 		</div>
 	{:else}
 		<div
-			class="playground-panel mt-5 rounded-2xl border border-[var(--landing-rule)] bg-white/85 p-4 shadow-[0_16px_42px_rgba(15,23,42,0.08)] backdrop-blur-sm"
+			class="playground-panel mt-5 rounded-2xl border border-[var(--landing-rule)] bg-background/85 p-4 shadow-[var(--panel-shadow)] backdrop-blur-sm"
 			role="dialog"
 			aria-label="Build your organization"
 			aria-modal="false"
@@ -1257,7 +1267,7 @@
 				</div>
 			</div>
 
-			<div class="grid gap-5 lg:grid-cols-[1.15fr_0.95fr]">
+			<div class="grid grid-cols-1 gap-5 lg:grid-cols-[1.15fr_0.95fr]">
 				<div
 					class="space-y-4 rounded-xl border border-[var(--landing-rule)] bg-[var(--landing-light)]/80 p-4"
 				>
@@ -1299,7 +1309,7 @@
 							<span>Organization name</span>
 							<input
 								bind:value={customOrganization}
-								class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+								class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 								placeholder="Harbor Events Collective"
 							/>
 						</label>
@@ -1321,7 +1331,7 @@
 						<div class="grid gap-2 sm:grid-cols-2">
 							<button
 								type="button"
-								class="rounded-xl border border-[var(--landing-rule)] bg-white p-3 text-left"
+								class="rounded-xl border border-[var(--landing-rule)] bg-background p-3 text-left"
 								class:border-[var(--landing-accent)]={customActivity === 'disc-golf'}
 								onclick={() => (customActivity = 'disc-golf')}
 							>
@@ -1334,7 +1344,7 @@
 							</button>
 							<button
 								type="button"
-								class="rounded-xl border border-[var(--landing-rule)] bg-white p-3 text-left"
+								class="rounded-xl border border-[var(--landing-rule)] bg-background p-3 text-left"
 								class:border-[var(--landing-accent)]={customActivity === 'charity-run-walk'}
 								onclick={() => (customActivity = 'charity-run-walk')}
 							>
@@ -1351,7 +1361,7 @@
 							<span>{customActivity === 'disc-golf' ? 'Event name' : 'Run or walk name'}</span>
 							<input
 								bind:value={customEventName}
-								class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+								class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 								placeholder={customActivity === 'disc-golf'
 									? 'Harbor Open'
 									: 'Riverbend 5K Run & Walk'}
@@ -1411,7 +1421,7 @@
 										min={1}
 										max={64}
 										step={1}
-										class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+										class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 									/>
 								</label>
 								<label class="grid gap-1.5 text-sm font-medium text-[var(--landing-ink)]">
@@ -1422,7 +1432,7 @@
 										min={1}
 										max={12}
 										step={1}
-										class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+										class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 									/>
 								</label>
 							</div>
@@ -1463,7 +1473,7 @@
 										min={1}
 										max={5000}
 										step={1}
-										class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+										class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 									/>
 								</label>
 								<label class="grid gap-1.5 text-sm font-medium text-[var(--landing-ink)]">
@@ -1474,7 +1484,7 @@
 										min={1}
 										max={10000000}
 										step={1}
-										class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+										class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 									/>
 								</label>
 							</div>
@@ -1486,7 +1496,7 @@
 							</p>
 							<button
 								type="button"
-								class="rounded-full border border-[var(--landing-rule)] px-3 py-1.5 text-sm font-medium text-[var(--landing-accent)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+								class="rounded-full border border-[var(--landing-rule)] px-3 py-1.5 text-sm font-medium text-[var(--landing-accent)] transition hover:bg-background disabled:cursor-not-allowed disabled:opacity-50"
 								onclick={selectWholePackage}
 								disabled={allPackageFeaturesSelected}
 							>
@@ -1513,7 +1523,7 @@
 								{@const selected = customSelectedFeatures.includes(feature.id)}
 								<button
 									type="button"
-									class="rounded-xl border border-[var(--landing-rule)] bg-white p-3 text-left"
+									class="rounded-xl border border-[var(--landing-rule)] bg-background p-3 text-left"
 									class:border-[var(--landing-accent)]={selected}
 									class:bg-[var(--landing-light)]={selected}
 									aria-pressed={selected}
@@ -1562,7 +1572,7 @@
 											bind:value={customFantasyPrize}
 											type="text"
 											placeholder="Fantasy champion prize pack"
-											class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+											class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 										/>
 									</label>
 									<button
@@ -1607,7 +1617,7 @@
 									bind:value={customTournamentAward}
 									type="text"
 									placeholder="Champion trophy"
-									class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+									class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 								/>
 							</label>
 						{/if}
@@ -1620,7 +1630,7 @@
 									min={1}
 									max={36}
 									step={1}
-									class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+									class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 								/>
 							</label>
 						{/if}
@@ -1633,7 +1643,7 @@
 									min={1}
 									max={50}
 									step={1}
-									class="min-h-11 rounded-md border border-[var(--landing-rule)] bg-white px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
+									class="min-h-11 max-w-full min-w-0 rounded-md border border-[var(--landing-rule)] bg-background px-3 text-base text-[var(--landing-ink)] shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-accent)]"
 								/>
 							</label>
 						{/if}
@@ -1663,7 +1673,7 @@
 					</div>
 				</div>
 
-				<div class="rounded-xl border border-[var(--landing-rule)] bg-white/80 p-4">
+				<div class="rounded-xl border border-[var(--landing-rule)] bg-background/80 p-4">
 					<div class="mb-3 flex items-center justify-between gap-2">
 						<h4 class="text-sm font-semibold text-[var(--landing-accent)]">Live setup</h4>
 						<span
@@ -1678,7 +1688,7 @@
 						{#each customCurrentSummary as item (item.step)}
 							<button
 								type="button"
-								class="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--landing-rule)] bg-[var(--landing-light)] px-3 py-2 text-left transition hover:bg-white"
+								class="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--landing-rule)] bg-[var(--landing-light)] px-3 py-2 text-left transition hover:bg-background"
 								onclick={() => jumpToStep(item.step)}
 							>
 								<div>
@@ -1741,7 +1751,7 @@
 						</div>
 					</div>
 
-					<div class="mt-4 rounded-xl border border-[var(--landing-rule)] bg-white p-3">
+					<div class="mt-4 rounded-xl border border-[var(--landing-rule)] bg-background p-3">
 						<p
 							class="text-xs font-medium tracking-[0.12em] text-[var(--landing-secondary-ink)] uppercase"
 						>
@@ -1751,7 +1761,7 @@
 							<li>
 								<div class="font-semibold">{customHierarchy().label}</div>
 								{#if customHierarchy().children.length > 0}
-									<ul class="mt-2 space-y-2 border-l border-[var(--landing-rule)] pl-4">
+									<ul class="children">
 										{#each customHierarchy().children as child (child.label)}
 											<li>
 												<div class="flex items-center gap-2">
@@ -1764,7 +1774,7 @@
 													{/if}
 												</div>
 												{#if child.children?.length}
-													<ul class="mt-2 space-y-2 border-l border-[var(--landing-rule)] pl-4">
+													<ul class="children">
 														{#each child.children as grandchild (grandchild.label)}
 															<li>
 																<div class="flex items-center gap-2">
@@ -1790,7 +1800,7 @@
 				</div>
 			</div>
 
-			<div class="mt-5 rounded-xl border border-[var(--landing-rule)] bg-white/80 p-4">
+			<div class="mt-5 rounded-xl border border-[var(--landing-rule)] bg-background/80 p-4">
 				<div class="mb-3 flex flex-wrap items-center gap-2">
 					<h4 class="text-sm font-semibold text-[var(--landing-accent)]">
 						Complete forecast diagram
@@ -1820,7 +1830,7 @@
 						>
 							Organization diagram
 						</p>
-						<ul class="mt-2 space-y-2 text-sm text-[var(--landing-ink)]">
+						<ul class="forecast mt-2 text-sm text-[var(--landing-ink)]">
 							{@render diagramNode(customOrgDiagram)}
 						</ul>
 					</div>
@@ -1855,7 +1865,7 @@
 							>
 								Event diagram
 							</p>
-							<ul class="mt-2 space-y-2 text-sm text-[var(--landing-ink)]">
+							<ul class="forecast mt-2 text-sm text-[var(--landing-ink)]">
 								{@render diagramNode(customEventDiagram)}
 							</ul>
 						</div>
@@ -1865,3 +1875,78 @@
 		</div>
 	{/if}
 {/if}
+
+<style>
+	.playground-panel {
+		overflow-wrap: anywhere;
+		accent-color: var(--gaming);
+	}
+	.playground-panel button[aria-pressed='true'],
+	.playground-panel label:has(input:checked) {
+		background: var(--wash);
+		border-color: var(--gaming);
+		box-shadow: 0 0 0 3px var(--edge);
+	}
+	.forecast {
+		--tone: var(--gaming);
+	}
+	.forecast li > div {
+		padding: 0.55rem 0.75rem;
+		border: 1px solid var(--edge);
+		border-radius: 0.85rem;
+		background: var(--surface);
+		box-shadow: var(--panel-shadow);
+	}
+	.forecast > li > div {
+		background: var(--root-fill);
+		color: white;
+		box-shadow: var(--root-shadow);
+		font-weight: 600;
+	}
+	.forecast > li > .children > li > div {
+		background: color-mix(in srgb, var(--tone) 10%, var(--surface));
+		color: var(--tone);
+		font-weight: 600;
+	}
+	.children li > div {
+		border-color: color-mix(in srgb, var(--tone) 30%, var(--surface));
+	}
+	.children li:has(> .children) > div {
+		color: var(--tone);
+		background: color-mix(in srgb, var(--tone) 8%, var(--surface));
+	}
+	.children {
+		padding-left: 1.5rem;
+	}
+	.children li {
+		position: relative;
+		padding-top: 0.75rem;
+	}
+	.children li::before,
+	.children li::after,
+	.children li > div::before {
+		content: '';
+		position: absolute;
+		left: -0.9rem;
+		top: 0;
+	}
+	.children li:not(:last-child)::before {
+		height: 100%;
+		border-left: 2px solid color-mix(in srgb, var(--tone) 60%, var(--surface));
+	}
+	.children li::after {
+		height: 2rem;
+		width: 0.9rem;
+		border: solid var(--tone);
+		border-width: 0 0 2px 2px;
+		border-radius: 0 0 0 0.8rem;
+	}
+	.children li > div::before {
+		top: 1.72rem;
+		left: -0.25rem;
+		width: 0.45rem;
+		height: 0.45rem;
+		border-radius: 50%;
+		background: var(--tone);
+	}
+</style>
