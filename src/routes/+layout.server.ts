@@ -3,7 +3,12 @@ import { getPocketBaseUrl } from '$lib/server/pocketbase';
 import { listMyMemberships, resolveActiveOrgId, toUserDTO } from '$lib/server/auth';
 
 export const load: LayoutServerLoad = async ({ locals, cookies, route }) => {
-	const url = route.id === '/' && !locals.user ? null : getPocketBaseUrl();
+	const landing =
+		route.id === '/' ||
+		route.id === '/corporate' ||
+		route.id === '/flihub' ||
+		route.id === '/group-strategy';
+	const url = landing && !locals.user ? null : getPocketBaseUrl();
 
 	let user = null;
 	let memberships = null;

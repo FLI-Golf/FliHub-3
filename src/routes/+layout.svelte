@@ -11,6 +11,11 @@
 
 	let { children, data }: LayoutProps = $props();
 
+	const publicLanding = $derived(
+		(page.route.id === '/' && !data.user) ||
+			page.route.id === '/corporate' ||
+			page.route.id === '/flihub'
+	);
 	const activeMembership = $derived(
 		data.memberships?.find((m) => m.organization.id === data.activeOrgId) ?? null
 	);
@@ -22,14 +27,16 @@
 
 <svelte:head>
 	<link rel="icon" href={logoIcon} />
-	<title>FliHub</title>
-	<meta
-		name="description"
-		content="FliHub — configurable sports organization management with connected fantasy competitions."
-	/>
+	{#if !publicLanding && page.route.id !== '/'}
+		<title>FliHub</title>
+		<meta
+			name="description"
+			content="FliHub — configurable sports organization management with connected fantasy competitions."
+		/>
+	{/if}
 </svelte:head>
 
-{#if page.route.id === '/' && !data.user}
+{#if publicLanding}
 	{@render children()}
 {:else}
 	{@render sharedShell()}
@@ -39,7 +46,10 @@
 	<div class="flex min-h-screen flex-col">
 		<header class="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
 			<div class="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4">
-				<a href={resolve('/')} class="flex items-center gap-2 font-semibold">
+				<a
+					href={data.user ? resolve('/') : resolve('/flihub')}
+					class="flex items-center gap-2 font-semibold"
+				>
 					<img src={logoIcon} alt="" class="size-9 shrink-0 object-contain" />
 					FliHub
 				</a>
@@ -64,7 +74,7 @@
 							<Button type="submit" variant="ghost">Sign out</Button>
 						</form>
 					{:else}
-						<Button variant="ghost" href="/#planned-features">Planned features</Button>
+						<Button variant="ghost" href={resolve('/')}>Group overview</Button>
 						<Button variant="ghost" href={resolve('/(auth)/login')}>Sign in</Button>
 						<Button href={resolve('/(auth)/register')}>Create account</Button>
 					{/if}
@@ -91,7 +101,7 @@
 						<Button type="submit" variant="ghost" size="sm">Sign out</Button>
 					</form>
 				{:else}
-					<Button variant="ghost" size="sm" href="/#planned-features">Planned features</Button>
+					<Button variant="ghost" size="sm" href={resolve('/')}>Group overview</Button>
 					<Button variant="ghost" size="sm" href={resolve('/(auth)/login')}>Sign in</Button>
 					<Button size="sm" href={resolve('/(auth)/register')}>Create account</Button>
 				{/if}
