@@ -33,6 +33,7 @@
 		"jev:app": "node tools/application/console.mjs",
 		"jev:app:experiment": "node tools/application/experiment.ts",
 		"jev:app:operate": "node tools/application/operation-console.mjs",
+		"dev:refresh": "node tools/development/services.mjs refresh",
 		"dev:restart": "node tools/development/services.mjs restart",
 		"dev:verify": "node tools/development/services.mjs verify"
 	},
