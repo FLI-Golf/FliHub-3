@@ -591,7 +591,7 @@ export async function runAssignmentBuilder({
 	proposedDraft = false
 }) {
 	let previous = initialObjective;
-	while (!signal.aborted) {
+	prepare: while (!signal.aborted) {
 		try {
 			const context = discoverAssignmentContext(repository);
 			print(
@@ -619,15 +619,25 @@ export async function runAssignmentBuilder({
 			if (!previous || signal.aborted) return;
 			const draft = prepareAssignment(repository, previous);
 			if (signal.aborted) return;
-			print(draft.text);
 			const approval = `approve ${digest(draft.text)}`;
-			print(`To approve the exact assignment text above, enter: ${approval}`);
-			let action = (
-				await question(
-					'Enter copy to display the reviewed assignment, revise to edit inputs, the exact approval above, or Enter to cancel: '
-				)
-			).trim();
-			if (signal.aborted) return;
+			const checkpointChanged = () => {
+				const current = discoverAssignmentContext(repository, draft.paths);
+				if (JSON.stringify(current) === JSON.stringify(draft.context)) return false;
+				print('Repository checkpoint changed. Prepare and review a fresh assignment.');
+				return true;
+			};
+			let action;
+			do {
+				print(draft.text);
+				print(`To approve the exact assignment text above, enter: ${approval}`);
+				action = (
+					await question(
+						'Enter copy to display the reviewed assignment, revise to edit inputs, the exact approval above, or Enter to cancel: '
+					)
+				).trim();
+				if (signal.aborted) return;
+				if (action === 'copy' && checkpointChanged()) continue prepare;
+			} while (action === 'copy');
 			const approved = action === approval;
 			if (approved) {
 				print(
@@ -656,11 +666,7 @@ export async function runAssignmentBuilder({
 				print('Assignment action refused. Export requires approval of the current exact text.');
 				return;
 			}
-			const current = discoverAssignmentContext(repository, draft.paths);
-			if (JSON.stringify(current) !== JSON.stringify(draft.context)) {
-				print('Repository checkpoint changed. Prepare and review a fresh assignment.');
-				continue;
-			}
+			if (checkpointChanged()) continue;
 			if (action === 'copy') {
 				print(draft.text);
 			} else if (action === '2') {

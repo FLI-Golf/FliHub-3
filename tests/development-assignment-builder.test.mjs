@@ -327,6 +327,40 @@ async function reviewSession(root, answers, beforeAnswer = () => {}) {
 	return output;
 }
 
+test('repeated copy keeps the same approval and exact export bytes', async (t) => {
+	const { root } = fixture(t);
+	const draft = prepareAssignment(root, inputs);
+	const path = exportDestination(t, draft);
+	const approval = approvalFor(draft);
+	const output = await reviewSession(root, [...replies, 'copy', 'copy', approval, 'export']);
+	assert.equal(output.filter((line) => line === draft.text).length, 3);
+	assert.equal(output.filter((line) => line.endsWith(approval)).length, 3);
+	assert.equal(readFileSync(path, 'utf8'), draft.text);
+});
+
+test('copy leaves cancellation, export and launch unapproved', async (t) => {
+	const { root } = fixture(t);
+	const path = exportDestination(t, prepareAssignment(root, inputs));
+	for (const action of ['', 'export', '1']) {
+		const answers = [...replies, 'copy', action];
+		const output = [];
+		await runAssignmentBuilder({
+			repository: root,
+			signal: new AbortController().signal,
+			question: async () => answers.shift() ?? '',
+			print: (line) => output.push(line),
+			withTerminal: () => assert.fail('Unexpected terminal'),
+			launch: () => assert.fail('Unexpected launch')
+		});
+		assert.deepEqual(answers, []);
+		assert.equal(
+			output.some((line) => line.includes('Assignment action refused')),
+			Boolean(action)
+		);
+		assert.equal(existsSync(path), false);
+	}
+});
+
 test('exports the exact approved bytes as a private file and prints the editor command', async (t) => {
 	const { root, git } = fixture(t);
 	const draft = prepareAssignment(root, inputs);
@@ -380,7 +414,14 @@ test('revision retains unchanged inputs and requires approval of the revised tex
 	const revisedPath = exportDestination(t, revised);
 	const edits = ['1', objective, '', '', '', '', '', '', '', ''];
 	const start = [...replies, approvalFor(original), 'revise', ...edits];
-	const refusal = await reviewSession(root, [...start, approvalFor(original), 'export']);
+	const refusal = await reviewSession(root, [
+		...replies,
+		'copy',
+		'revise',
+		...edits,
+		approvalFor(original),
+		'export'
+	]);
 	assert.ok(refusal.some((line) => line.includes('Assignment action refused')));
 	assert.throws(() => lstatSync(revisedPath), { code: 'ENOENT' });
 	await reviewSession(root, [...start, approvalFor(revised), 'export']);
@@ -737,6 +778,10 @@ appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');
 const failure = ${JSON.stringify(failure ?? null)};
 if (args[0] === 'issue' && args[1] === 'list' && args.includes('open')) {
 	if (failure === 'list') process.exit(1);
+	if (failure === 'direct') {
+		console.log(JSON.stringify(Array.from({length: 9}, (_, i) => ({number: i + 1, title: 'Fixture'}))));
+		process.exit(0);
+	}
 	console.log(JSON.stringify(${
 		commerce
 			? JSON.stringify([
@@ -752,6 +797,17 @@ if (args[0] === 'issue' && args[1] === 'list' && args.includes('open')) {
 	]));
 } else if (args[0] === 'api' && args[1] === 'graphql' && args[3].startsWith('query=query {')) {
 	if (failure === 'details') process.exit(1);
+	if (failure === 'direct') {
+		const number = Number(/\\{ issue\\(number: (\\d+)\\)/.exec(args[3])?.[1]);
+		if (number === 127) process.exit(1);
+		const issue = !number || number === 125 ? null : {
+			number, title: 'Fixture review', state: number === 126 ? 'CLOSED' : 'OPEN',
+			labels: {nodes: [{name: 'Ready'}]}, body: '- [ ] Review fixture evidence',
+			comments: {nodes: [{body: 'Currently blocked until review.', url: 'https://github.com/FLI-Golf/FliHub-3/issues/' + number + '#issuecomment-9'}]}
+		};
+		console.log(JSON.stringify({data:{repository:{issue}}}));
+		process.exit(0);
+	}
 	console.log(JSON.stringify({data: {repository: ${
 		commerce
 			? JSON.stringify({
@@ -784,6 +840,66 @@ if (args[0] === 'issue' && args[1] === 'list' && args.includes('open')) {
 	);
 	return () => readFileSync(calls, 'utf8').trim().split('\n').map(JSON.parse);
 }
+
+for (const selection of ['123', 'draft #124']) {
+	test(`direct issue selection outside eight candidates: ${selection}`, async (t) => {
+		const { root } = fixture(t);
+		const calls = recommendationFixture(t, root, 'direct');
+		const output = [];
+		const prompts = [];
+		const number = selection.slice(-3);
+		await runIssueRecommendation({
+			repository: root,
+			signal: new AbortController().signal,
+			print: (line) => output.push(line),
+			question: async (prompt) => {
+				prompts.push(prompt);
+				if (prompts.length === 1) return selection;
+				if (prompt.startsWith('Implementation scope')) return inputs.scope;
+				if (prompt.startsWith('Additional exclusions')) return inputs.exclusions;
+				if (prompt.startsWith('Scope paths')) return 'tools';
+				if (prompt.startsWith('Acceptance')) return inputs.acceptance;
+				if (prompt.startsWith('Required verification')) return inputs.verification;
+				if (prompt.startsWith('Is a')) return 'no';
+				return '';
+			}
+		});
+		const reads = calls();
+		assert.equal(reads.length, 3);
+		assert.equal(reads[1][3].match(/issue\(number:/gu).length, 8);
+		assert.ok(
+			reads[2][3].includes(
+				`repository(owner: "FLI-Golf", name: "FliHub-3") { issue(number: ${number})`
+			)
+		);
+		assert.deepEqual(reads[2].slice(-2), ['--hostname', 'github.com']);
+		assert.equal(prompts[1].startsWith('Custom development objective'), selection === '123');
+		const draft = output.find((line) => line.startsWith('# FliHub development assignment'));
+		assert.ok(draft, output.at(-1));
+		assert.ok(draft.includes(`/issues/${number}#issuecomment-9`));
+		assert.match(draft, /blocker or deferral/u);
+		assert.ok(prompts.at(-1).startsWith('Enter copy'));
+	});
+}
+
+test('missing, closed and inaccessible direct issues return to selection', async (t) => {
+	const { root } = fixture(t);
+	const calls = recommendationFixture(t, root, 'direct');
+	const answers = ['#125', 'draft 126', '127', '999999999999999999999', ''];
+	const output = [];
+	await runIssueRecommendation({
+		repository: root,
+		signal: new AbortController().signal,
+		print: (line) => output.push(line),
+		question: async (prompt) => {
+			assert.match(prompt, /^Enter an issue number/u);
+			return answers.shift();
+		}
+	});
+	assert.deepEqual(answers, []);
+	assert.equal(calls().length, 5);
+	assert.equal(output.filter((line) => line === 'That selection is unavailable.').length, 4);
+});
 
 test('issue recommendation batches reads, refines its ranking and transfers to exact review', async (t) => {
 	const { root, git } = fixture(t);

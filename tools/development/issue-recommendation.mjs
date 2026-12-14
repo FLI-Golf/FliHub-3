@@ -34,6 +34,59 @@ function signals(title, labels, body = '', comments = []) {
 	return { planning, blocked };
 }
 
+async function readDetails(selections, signal) {
+	return gh(
+		[
+			'api',
+			'graphql',
+			'-f',
+			`query=query { repository(owner: "FLI-Golf", name: "FliHub-3") { ${selections} } }`,
+			'--hostname',
+			'github.com'
+		],
+		signal
+	);
+}
+
+function withEvidence(issue, detail) {
+	const comments = detail.comments.nodes.filter((comment) => typeof comment?.body === 'string');
+	const body = detail.body;
+	return { ...issue, body, comments, ...signals(issue.title, issue.labels, body, comments) };
+}
+
+async function readExplicitIssue(number, signal) {
+	if (!Number.isSafeInteger(number) || number < 1 || number > 2147483647) return;
+	let result;
+	try {
+		result = await readDetails(
+			`issue(number: ${number}) { number state title body labels(first: 100) { nodes { name } } milestone { title } comments(last: 5) { nodes { body url } } }`,
+			signal
+		);
+	} catch {
+		return;
+	}
+	const issue = result?.data?.repository?.issue;
+	if (
+		result?.errors?.length ||
+		issue?.number !== number ||
+		issue.state !== 'OPEN' ||
+		!clean(issue.title) ||
+		typeof issue.body !== 'string' ||
+		!Array.isArray(issue.labels?.nodes) ||
+		!Array.isArray(issue.comments?.nodes)
+	)
+		return;
+	return withEvidence(
+		{
+			number,
+			title: clean(issue.title),
+			labels: issue.labels.nodes.map((label) => clean(label?.name)),
+			milestone: clean(issue.milestone?.title)
+		},
+		issue
+	);
+}
+
 export async function readIssueCandidates(signal) {
 	let candidates;
 	try {
@@ -91,17 +144,7 @@ export async function readIssueCandidates(signal) {
 	);
 	let result;
 	try {
-		result = await gh(
-			[
-				'api',
-				'graphql',
-				'-f',
-				`query=query { repository(owner: "FLI-Golf", name: "FliHub-3") { ${selections.join(' ')} } }`,
-				'--hostname',
-				'github.com'
-			],
-			signal
-		);
+		result = await readDetails(selections.join(' '), signal);
 	} catch {
 		return {
 			candidates,
@@ -117,16 +160,7 @@ export async function readIssueCandidates(signal) {
 			!Array.isArray(detail.comments?.nodes)
 		)
 			return [issue];
-		const comments = detail.comments.nodes.filter((comment) => typeof comment?.body === 'string');
-		const body = detail.body;
-		return [
-			{
-				...issue,
-				body,
-				comments,
-				...signals(issue.title, issue.labels, body, comments)
-			}
-		];
+		return [withEvidence(issue, detail)];
 	});
 	return {
 		candidates: detailed,
@@ -311,12 +345,22 @@ export async function runIssueRecommendation({ question, print, signal, ...build
 				});
 			const draftSelection = /^draft\s+(recommend|alternative|#?\d+)$/u.exec(answer);
 			const selection = draftSelection?.[1] ?? answer;
-			const issue =
+			let issue =
 				selection === 'recommend'
 					? preferred
 					: selection === 'alternative'
 						? alternative
 						: ranked.find((candidate) => String(candidate.number) === selection.replace(/^#/u, ''));
+			if (!issue && /^#?[1-9]\d*$/u.test(selection)) {
+				const direct = await readExplicitIssue(Number(selection.replace(/^#/u, '')), signal);
+				if (signal.aborted) return;
+				if (direct) {
+					[issue] = rankIssues([direct], refinement);
+					print(
+						`#${issue.number} ${issue.title} | Open when read\n${issue.reason} ${issue.uncertainty}\n${evidenceLinks(issue).join(' ')}`
+					);
+				}
+			}
 			if (issue) {
 				const task = /[.!?]$/u.test(issue.next) ? issue.next : issue.next + '.';
 				const objective = `Issue #${issue.number}: ${task}`;
