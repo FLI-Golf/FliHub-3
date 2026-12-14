@@ -1,10 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, symlinkSync, existsSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import {
+	mkdtempSync,
+	readFileSync,
+	writeFileSync,
+	symlinkSync,
+	existsSync,
+	mkdirSync,
+	renameSync,
+	copyFileSync,
+	rmSync,
+	utimesSync
+} from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { start, status, stop } from '../tools/development/services.mjs';
+import { dirname, join } from 'node:path';
+import {
+	assertLandingPreviewFreshness,
+	frontendTargets,
+	parseProfileArgs,
+	resolveServiceProfile,
+	restart,
+	start,
+	status,
+	stop,
+	startupSummary,
+	verify
+} from '../tools/development/services.mjs';
 import { fixtureWorker } from '../tools/intelligence/orchestration/fixture-worker.ts';
 import { createDirector, runWorkflow } from '../tools/intelligence/orchestration/engine.ts';
 import { workflowStore } from '../tools/intelligence/orchestration/store.ts';
@@ -216,3 +241,788 @@ for (const inheritedUrl of [undefined, 'https://unrelated.invalid']) {
 		assert.equal((await status(root, [service])).services[0].ready, false);
 	});
 }
+
+function workspace(t) {
+	const path = dir();
+	t.after(() => rmSync(path, { recursive: true, force: true }));
+	return path;
+}
+
+async function freePort() {
+	const reserved = await reservePort();
+	const { port } = reserved.address();
+	await new Promise((resolve) => reserved.close(resolve));
+	return port;
+}
+
+function git(cwd, ...args) {
+	const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+	assert.equal(result.status, 0, result.stderr);
+}
+
+function initWorktree(cwd, branch) {
+	mkdirSync(cwd, { recursive: true });
+	git(cwd, 'init', '-b', branch);
+	git(
+		cwd,
+		'-c',
+		'user.name=Fixture',
+		'-c',
+		'user.email=fixture@example.invalid',
+		'commit',
+		'--allow-empty',
+		'-m',
+		'fixture'
+	);
+}
+
+async function pocketbaseFixture(cwd) {
+	const port = await freePort();
+	const database = join(cwd, 'data.db');
+	const script = join(cwd, 'pocketbase.mjs');
+	writeFileSync(database, 'synthetic persistent data');
+	writeFileSync(
+		script,
+		`
+		import { createServer } from 'node:http';
+		import { openSync } from 'node:fs';
+		const [database, port, lazy] = process.argv.slice(2);
+		if (database !== '-' && !lazy) openSync(database, 'r');
+		if (port === '-') {
+			console.log('ready');
+			setInterval(() => {}, 1000);
+		} else {
+			createServer((request, response) => {
+				if (database !== '-' && lazy && request.url === '/api/database') openSync(database, 'r');
+				response.end('{"code":200}');
+			}).listen(Number(port), '127.0.0.1', () => console.log('ready'));
+		}
+	`
+	);
+	return {
+		name: 'pocketbase',
+		ports: [port],
+		url: 'http://127.0.0.1:' + port,
+		path: '/api/health',
+		valid: (body) => JSON.parse(body).code === 200,
+		command: process.execPath,
+		executable: process.execPath,
+		args: [script, database, String(port)],
+		database,
+		databaseProbe: '/api/database',
+		cwd
+	};
+}
+
+async function external(t, service, args = service.args, env = {}, cwd = service.cwd) {
+	const child = spawn(service.command, args, { cwd, env, stdio: ['ignore', 'pipe', 'inherit'] });
+	const exited = once(child, 'exit');
+	t.after(async () => {
+		child.kill();
+		await exited;
+	});
+	await Promise.race([
+		once(child.stdout, 'data'),
+		exited.then(() => assert.fail('Fixture exited before readiness'))
+	]);
+	return child;
+}
+
+async function frontendFixture(cwd, name = 'admin', branch = 'feature/admin') {
+	initWorktree(cwd, branch);
+	const port = await freePort();
+	const entry = name === 'landing' ? 'preview' : 'dev';
+	const script = join(cwd, 'vite.mjs');
+	writeFileSync(
+		script,
+		`
+		import { createServer } from 'node:http';
+		createServer((request, response) => response.end(request.url === '/@vite/client'
+			? 'createHotContext'
+			: '<title>FliHub fixture</title>'))
+			.listen(${port}, '127.0.0.1', () => console.log('ready'));
+	`
+	);
+	return {
+		name,
+		cwd,
+		branch,
+		entry,
+		ports: [port],
+		url: 'http://127.0.0.1:' + port,
+		path: '/@vite/client',
+		valid: (body) => body === 'createHotContext',
+		page: '/',
+		command: process.execPath,
+		args: [script, entry]
+	};
+}
+
+test('external PocketBase reuse leaves legacy records without termination authority', async (t) => {
+	const cwd = workspace(t);
+	const state = workspace(t);
+	const service = await pocketbaseFixture(cwd);
+	const child = await external(t, service, [...service.args, 'lazy']);
+	const rawStat = readFileSync('/proc/' + child.pid + '/stat', 'utf8');
+	const legacy = {
+		pocketbase: {
+			pid: child.pid,
+			start: rawStat.slice(rawStat.lastIndexOf(')') + 2).split(' ')[19],
+			boot: readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(),
+			managed: true
+		}
+	};
+	const metadata = join(state, 'services.json');
+	writeFileSync(metadata, JSON.stringify(legacy));
+	await start(state, [service]);
+	const report = await verify(state, [service]);
+	assert.equal(report.services[0].ownership, 'external');
+	assert.equal(report.services[0].owned, false);
+	assert.equal(report.services[0].pid, child.pid);
+	assert.equal(report.database.path, service.database);
+	assert.ok(report.database.inode);
+	await stop(state, [service], []);
+	assert.equal((await verify(state, [service])).services[0].pid, child.pid);
+	assert.deepEqual(JSON.parse(readFileSync(metadata, 'utf8')), legacy);
+});
+
+test('a canonical descriptor in another process never validates an incorrect healthy listener', async (t) => {
+	const cwd = workspace(t);
+	const state = workspace(t);
+	const service = await pocketbaseFixture(cwd);
+	const [script, database, port] = service.args;
+	await external(t, service, [script, database, '-']);
+	await assert.rejects(start(state, [service]), /already open without the expected listener/);
+	const wrong = await external(t, service, [script, '-', port]);
+	await assert.rejects(
+		start(state, [service]),
+		/listener does not hold the canonical database descriptor/i
+	);
+	await assert.rejects(verify(state, [service]), /canonical database descriptor/);
+	await stop(state, [service], []);
+	assert.equal((await status(state, [service])).services[0].pid, wrong.pid);
+	assert.equal(existsSync(join(state, 'services.json')), false);
+});
+
+test('frontend stop and restart retain shared PocketBase and legacy stop protects other frontends', async (t) => {
+	const state = workspace(t);
+	const database = await pocketbaseFixture(workspace(t));
+	const admin = await frontendFixture(workspace(t));
+	const definitions = [database, admin];
+	const ports = admin.ports;
+	try {
+		await start(state, definitions, 5000);
+		const before = (await verify(state, definitions)).services;
+		await stop(state, [database], ports);
+		assert.equal((await verify(state, definitions)).services[0].pid, before[0].pid);
+		const after = (await restart(state, definitions, ports)).services;
+		assert.equal(after[0].pid, before[0].pid);
+		assert.notEqual(after[1].pid, before[1].pid);
+		await stop(state, definitions, ports);
+		assert.equal((await verify(state, [database])).services[0].pid, before[0].pid);
+		assert.equal((await status(state, [admin])).services[0].state, 'inactive');
+		// Legacy can stop a manager-launched database once no frontend depends on it.
+		await stop(state, [database], ports);
+		assert.equal((await status(state, [database])).services[0].state, 'inactive');
+		assert.equal(readFileSync(database.database, 'utf8'), 'synthetic persistent data');
+	} finally {
+		await stop(state, [admin]);
+		await stop(state, [database], []);
+	}
+});
+
+test('frontend checkpoint comparison is local and informational', async (t) => {
+	const state = workspace(t);
+	const admin = await frontendFixture(workspace(t));
+	const { cwd } = admin;
+	const main = 'refs/remotes/origin/main';
+	const check = async (expected) => {
+		const report = await status(state, [admin]);
+		const { worktree } = report.services[0];
+		assert.equal(worktree.verified, true);
+		assert.equal(worktree.originMain, expected);
+		const sha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).stdout.slice(
+			0,
+			8
+		);
+		const summary = startupSummary('admin', report);
+		assert.ok(summary.includes(admin.branch + ' @ ' + sha));
+		assert.ok(summary.includes('Local origin/main: ' + expected));
+	};
+	await check('unknown');
+	git(cwd, 'update-ref', main, 'HEAD');
+	await check('current');
+	const childCommit = (message) =>
+		spawnSync(
+			'git',
+			[
+				'-c',
+				'user.name=Fixture',
+				'-c',
+				'user.email=fixture@example.invalid',
+				'commit-tree',
+				'HEAD^{tree}',
+				'-p',
+				'HEAD',
+				'-m',
+				message
+			],
+			{ cwd, encoding: 'utf8' }
+		).stdout.trim();
+	const other = childCommit('other');
+	git(cwd, 'update-ref', main, other);
+	await check('behind');
+	await external(t, admin, admin.args, { POCKETBASE_URL: 'http://127.0.0.1:8090' });
+	await start(state, [admin]);
+	git(cwd, 'update-ref', 'HEAD', childCommit('frontend'));
+	await check('diverged');
+	git(cwd, 'update-ref', main, 'HEAD^');
+	await check('ahead');
+});
+
+test('Admin verification accepts its external listener and reports a Codespaces URL', async (t) => {
+	const state = workspace(t);
+	const admin = await frontendFixture(workspace(t));
+	const child = await external(t, admin, admin.args, { POCKETBASE_URL: 'http://127.0.0.1:8090' });
+	const previousName = process.env.CODESPACE_NAME;
+	const previousDomain = process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN;
+	try {
+		process.env.CODESPACE_NAME = 'fixture';
+		process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN = 'example.invalid';
+		const report = await verify(state, [admin]);
+		assert.equal(report.codespacesApp, 'https://fixture-5173.example.invalid');
+		assert.equal(report.services[0].pid, child.pid);
+		assert.equal(report.services[0].ownership, 'external');
+		assert.ok(
+			startupSummary('admin', report).includes(
+				'https://fixture-' + admin.ports[0] + '.example.invalid'
+			)
+		);
+		assert.match(startupSummary('admin', report), /Mailpit.*unchecked/);
+		await start(state, [admin]);
+		await stop(state, [admin]);
+		assert.equal((await verify(state, [admin])).services[0].pid, child.pid);
+	} finally {
+		if (previousName === undefined) delete process.env.CODESPACE_NAME;
+		else process.env.CODESPACE_NAME = previousName;
+		if (previousDomain === undefined) delete process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN;
+		else process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN = previousDomain;
+	}
+});
+
+test('healthy frontend listeners in the wrong worktree or with the wrong PocketBase URL are rejected', async (t) => {
+	const state = workspace(t);
+	const wrongTree = await frontendFixture(workspace(t));
+	const other = workspace(t);
+	await external(t, wrongTree, wrongTree.args, { POCKETBASE_URL: 'http://127.0.0.1:8090' }, other);
+	await assert.rejects(start(state, [wrongTree]), /different worktree/);
+	const wrongEnvironment = await frontendFixture(workspace(t));
+	await external(t, wrongEnvironment, wrongEnvironment.args, {
+		POCKETBASE_URL: 'https://wrong.invalid'
+	});
+	await assert.rejects(verify(state, [wrongEnvironment]), /shared PocketBase URL/);
+	assert.equal(existsSync(join(state, 'services.json')), false);
+});
+
+function landingBuild(cwd) {
+	const source = join(cwd, 'src/routes/+page.svelte');
+	const config = join(cwd, 'vite.config.ts');
+	for (const file of [source, config]) {
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, 'synthetic input');
+	}
+	for (const path of ['server/manifest.js', 'server/index.js', 'client/_app/version.json']) {
+		const file = join(cwd, '.svelte-kit/output', path);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, 'synthetic output');
+		const after = new Date(Date.now() + 1000);
+		utimesSync(file, after, after);
+	}
+	return { source, config };
+}
+
+test('Landing preflight rejects missing SvelteKit output and stale nested source or Vite config', async (t) => {
+	const cwd = workspace(t);
+	const state = workspace(t);
+	const landing = await frontendFixture(cwd, 'landing', 'feature/landing');
+	mkdirSync(join(cwd, 'dist'));
+	writeFileSync(join(cwd, 'dist/index.html'), 'unrelated build');
+	await assert.rejects(start(state, [landing]), /complete SvelteKit preview output/);
+	const { source, config } = landingBuild(cwd);
+	assert.doesNotThrow(() => assertLandingPreviewFreshness(cwd));
+	const stale = new Date(Date.now() + 2000);
+	for (const file of [source, config]) {
+		utimesSync(file, stale, stale);
+		await assert.rejects(start(state, [landing]), /preview is stale/);
+		utimesSync(file, new Date(0), new Date(0));
+	}
+	assert.equal(existsSync(join(state, 'services.json')), false);
+});
+
+test('Both checks both worktrees and fails closed on wrong, detached, missing and unborn branches', async (t) => {
+	const state = workspace(t);
+	const landing = await frontendFixture(workspace(t), 'landing', frontendTargets.landing.branch);
+	const admin = await frontendFixture(workspace(t), 'admin', frontendTargets.admin.branch);
+	const originals = { ...frontendTargets };
+	t.after(() => Object.assign(frontendTargets, originals));
+	for (const service of [landing, admin]) {
+		const { name, cwd, ports } = service;
+		frontendTargets[name] = { ...frontendTargets[name], cwd, worktree: cwd, port: ports[0] };
+	}
+	landingBuild(landing.cwd);
+	const selected = resolveServiceProfile('both', { worktree: landing.cwd });
+	const database = await pocketbaseFixture(workspace(t));
+	const definitions = [database, ...selected.definitions.slice(1)];
+	assert.equal((await status(state, definitions.slice(1))).worktreeVerified, true);
+	git(admin.cwd, 'checkout', '--detach');
+	await assert.rejects(start(state, definitions), /admin requires.*no verified branch/);
+	git(admin.cwd, 'checkout', admin.branch);
+	git(landing.cwd, 'checkout', '-b', 'wrong');
+	await assert.rejects(start(state, definitions), /landing requires.*wrong/);
+	git(landing.cwd, 'checkout', landing.branch);
+	const missing = definitions.map((service) =>
+		service.name === 'admin' ? { ...service, cwd: join(admin.cwd, 'missing') } : service
+	);
+	await assert.rejects(start(state, missing), /admin requires.*no verified branch/);
+	git(admin.cwd, 'checkout', '--orphan', 'unborn');
+	await assert.rejects(start(state, definitions), /admin requires.*unborn/);
+	assert.equal(existsSync(join(state, 'services.json')), false);
+});
+
+test('Mailpit opt-in and legacy default select their established ports and canonical database', () => {
+	for (const profile of ['landing', 'admin', 'both']) {
+		assert.equal(
+			resolveServiceProfile(profile).definitions.some(({ name }) => name === 'mailpit'),
+			false
+		);
+		const flags = parseProfileArgs(['--mailpit', '--profile', profile]);
+		const selected = resolveServiceProfile(flags.profile, flags);
+		assert.deepEqual(
+			selected.definitions.find(({ name }) => name === 'mailpit').ports,
+			[8025, 1025]
+		);
+	}
+	const legacy = resolveServiceProfile('default');
+	assert.deepEqual(
+		legacy.definitions.map(({ ports }) => ports),
+		[[8025, 1025], [8090], [5173]]
+	);
+	assert.deepEqual(
+		resolveServiceProfile('default', parseProfileArgs(['--no-mailpit'])).definitions.map(
+			({ ports }) => ports
+		),
+		[[8090], [5173]]
+	);
+	assert.equal(
+		legacy.definitions[1].database,
+		resolveServiceProfile('both').definitions[0].database
+	);
+	assert.throws(() => parseProfileArgs(['--profile', 'unknown']), /Unsupported startup profile/);
+	assert.throws(() => parseProfileArgs(['--worktree']), /Missing value/);
+});
+
+test('opted-in Mailpit requires its web and SMTP listeners and stops only its managed process', async (t) => {
+	const cwd = workspace(t);
+	const state = workspace(t);
+	const web = await reservePort();
+	const smtp = await reservePort();
+	const ports = [web.address().port, smtp.address().port];
+	await Promise.all([web, smtp].map((socket) => new Promise((resolve) => socket.close(resolve))));
+	const script = join(cwd, 'mailpit.mjs');
+	writeFileSync(
+		script,
+		`
+		import { createServer } from 'node:http';
+		import { createServer as createSmtp } from 'node:net';
+		createServer((_request, response) => response.end('{"messages":[]}'))
+			.listen(${ports[0]}, '127.0.0.1');
+		if (process.argv.includes('--smtp')) {
+			createSmtp((socket) => socket.end()).listen(${ports[1]}, '127.0.0.1');
+		}
+	`
+	);
+	const flags = parseProfileArgs(['--profile', 'both', '--mailpit']);
+	const selected = resolveServiceProfile(flags.profile, flags).definitions.find(
+		({ name }) => name === 'mailpit'
+	);
+	const service = {
+		...selected,
+		cwd,
+		ports,
+		url: 'http://127.0.0.1:' + ports[0],
+		command: process.execPath,
+		executable: process.execPath,
+		args: [script, '--smtp']
+	};
+	try {
+		await assert.rejects(start(state, [{ ...service, args: [script] }], 750), /failed readiness/);
+		await assert.rejects(verify(state, [service]), /listener ownership could not be established/i);
+		await stop(state, [service]);
+		await start(state, [service], 5000);
+		const report = await verify(state, [service]);
+		assert.equal(report.services[0].ownership, 'managed');
+		assert.match(startupSummary('both', report), /Mailpit .*ready/);
+	} finally {
+		await stop(state, [service]);
+	}
+	assert.equal((await status(state, [service])).services[0].state, 'inactive');
+});
+
+function cliCheckout(t) {
+	const cwd = workspace(t);
+	const cli = join(cwd, 'tools/development/services.mjs');
+	const intelligence = join(cwd, 'tools/intelligence');
+	mkdirSync(dirname(cli), { recursive: true });
+	symlinkSync(new URL('../tools/intelligence', import.meta.url).pathname, intelligence);
+	copyFileSync(new URL('../tools/development/services.mjs', import.meta.url), cli);
+	return cli;
+}
+
+test('actual CLI lock re-exec preserves profile and worktree arguments and rejects a bypass flag', (t) => {
+	const state = workspace(t);
+	const cli = cliCheckout(t);
+	const wrong = join(state, 'wrong worktree');
+	const env = { ...process.env, FLIHUB_DEV_STATE_DIR: state };
+	const args = ['stop', '--mailpit', '--profile', 'admin', '--worktree', wrong];
+	const result = spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8' });
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /Profile admin requires worktree/);
+	assert.ok(result.stderr.includes('; received ' + wrong));
+	assert.match(
+		spawnSync(process.execPath, [cli, ...args, '--locked'], { env, encoding: 'utf8' }).stderr,
+		/Unknown startup option: --locked/
+	);
+});
+
+test('actual CLI from another checkout rejects a conflicting cross-worktree operation', async (t) => {
+	const state = workspace(t);
+	const first = cliCheckout(t);
+	const second = cliCheckout(t);
+	const env = { ...process.env, FLIHUB_DEV_STATE_DIR: state };
+	const args = ['stop', '--profile', 'admin', '--worktree', join(state, 'wrong checkout')];
+	// Wrap flock on PATH only to hold the first CLI's real lock until stdin closes.
+	const bin = join(state, 'bin');
+	mkdirSync(bin);
+	const flock = spawnSync('which', ['flock'], { encoding: 'utf8' }).stdout.trim();
+	assert.ok(flock);
+	writeFileSync(
+		join(bin, 'flock'),
+		`#!/bin/sh
+		lock=$5
+		shift 5
+		exec "${flock}" --no-fork -n -E 75 "$lock" sh -c 'echo locked; read -r line || :; exec "$@"' sh "$@"
+	`,
+		{ mode: 0o700 }
+	);
+	const child = spawn(process.execPath, [first, ...args], {
+		env: { ...env, PATH: bin + ':' + env.PATH },
+		stdio: ['pipe', 'pipe', 'pipe']
+	});
+	const closed = once(child, 'close');
+	t.after(async () => {
+		child.stdin.end();
+		await closed;
+	});
+	const locked = await Promise.race([
+		once(child.stdout, 'data'),
+		closed.then(() => assert.fail('First CLI exited before acquiring the lock'))
+	]);
+	assert.match(String(locked[0]), /locked/);
+	const key = createHash('sha256').update('/workspaces/FliHub-3').digest('hex').slice(0, 16);
+	assert.ok(existsSync(join(state, 'services-' + key, 'lock')));
+	const conflict = spawnSync(
+		process.execPath,
+		[second, 'refresh', '--profile', 'landing', '--worktree', join(state, 'wrong checkout')],
+		{ env, encoding: 'utf8' }
+	);
+	assert.equal(conflict.status, 1);
+	assert.match(conflict.stderr, /operation is already in progress/);
+	const result = spawnSync(process.execPath, [second, ...args], { env, encoding: 'utf8' });
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /operation is already in progress/);
+	child.stdin.end();
+	assert.equal((await closed)[0], 1);
+	assert.equal(spawnSync(flock, ['-n', join(state, 'services-' + key, 'lock'), 'true']).status, 0);
+});
+
+// Exercise the locked CLI with a synthetic target. No runtime override of the
+// designated worktree or port is available to the real command.
+async function refreshFixture(t) {
+	let cleanup;
+	t.after(async () => {
+		await cleanup?.();
+	});
+	const state = workspace(t);
+	const cwd = workspace(t);
+	const cli = cliCheckout(t);
+	const port = await freePort();
+	const target = { ...frontendTargets.landing, worktree: cwd, cwd, port };
+	initWorktree(cwd, target.branch);
+	const manager = dirname(dirname(dirname(cli)));
+	const script = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).scripts[
+		'dev:refresh'
+	];
+	assert.equal(script, 'node tools/development/services.mjs refresh');
+	writeFileSync(
+		join(manager, 'package.json'),
+		JSON.stringify({ scripts: { 'dev:refresh': script } })
+	);
+	const copy = readFileSync(cli, 'utf8').replace(
+		'const sharedPocketbase =',
+		'frontendTargets.landing = ' + JSON.stringify(target) + ';\nconst sharedPocketbase ='
+	);
+	assert.ok(copy.includes(JSON.stringify(target)));
+	writeFileSync(cli, copy);
+	const runtime = join(
+		state,
+		'services-' + createHash('sha256').update('/workspaces/FliHub-3').digest('hex').slice(0, 16)
+	);
+	const vite = join(cwd, 'node_modules/vite/bin/vite.js');
+	mkdirSync(dirname(vite), { recursive: true });
+	writeFileSync(join(cwd, 'node_modules/vite/package.json'), JSON.stringify({ type: 'module' }));
+	mkdirSync(join(cwd, 'src'));
+	const source = join(cwd, 'src/content');
+	const manifest = join(cwd, '.svelte-kit/output/server/manifest.js');
+	writeFileSync(source, 'first');
+	writeFileSync(
+		join(cwd, 'package.json'),
+		JSON.stringify({ type: 'module', scripts: { build: 'node src/build.mjs' } })
+	);
+	writeFileSync(
+		join(cwd, 'src/build.mjs'),
+		`
+ import {mkdirSync,readFileSync,writeFileSync,utimesSync} from 'node:fs';
+ import {dirname} from 'node:path';
+ if(process.env.TYPESAFE_API_KEY || process.env.FLIHUB_DEV_LAUNCH_TOKEN ||
+ process.env.POCKETBASE_URL!=='http://127.0.0.1:8090') process.exit(3);
+ const mode=readFileSync('src/content','utf8');
+ writeFileSync(process.env.FIXTURE_BUILD_MARKER,mode);
+ for(const name of ['server/index.js','server/manifest.js','client/_app/version.json']){
+ const path='.svelte-kit/output/'+name;
+ mkdirSync(dirname(path),{recursive:true});
+ writeFileSync(path,mode);
+ if(mode==='fail') {
+ console.error('Fixture compiler diagnostic');
+ process.exit(2);
+ }
+ if(mode==='stale') utimesSync(path,1,1);
+ }
+ if(mode==='changed') writeFileSync(process.env.FIXTURE_INPUT,'concurrent edit');
+ `
+	);
+	writeFileSync(
+		vite,
+		`
+ import {createServer} from 'node:http';
+ import {readFileSync} from 'node:fs';
+ const text=readFileSync('.svelte-kit/output/server/manifest.js','utf8');
+ createServer((req,res)=>{
+ if(text==='unhealthy') {
+ res.end('<title>Wrong app</title>',()=>process.exit(1));
+ } else res.end('<title>FG Sports &amp; Media Group Inc.</title>'+text);
+ }).listen(${port},'127.0.0.1',()=>console.log('listening'));
+ `
+	);
+	const marker = join(state, 'built');
+	const env = {
+		...process.env,
+		FLIHUB_DEV_STATE_DIR: state,
+		FIXTURE_BUILD_MARKER: marker,
+		FIXTURE_INPUT: source,
+		CODESPACE_NAME: 'fixture',
+		GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'example.invalid',
+		TYPESAFE_API_KEY: 'inert',
+		POCKETBASE_URL: 'https://wrong.invalid'
+	};
+	const run = (...flags) =>
+		spawnSync('npm', ['run', 'dev:refresh', '--', ...flags], {
+			cwd: manager,
+			env,
+			encoding: 'utf8',
+			timeout: 20000
+		});
+	const service = {
+		name: 'landing',
+		entry: 'preview',
+		cwd,
+		branch: target.branch,
+		ports: [port],
+		url: 'http://127.0.0.1:' + port,
+		command: process.execPath,
+		args: [vite, 'preview'],
+		path: '/',
+		valid: (body) => body.includes('FG Sports')
+	};
+	cleanup = () => stop(runtime, [service]);
+	return {
+		run,
+		refresh: () => run('--profile', 'landing'),
+		runtime,
+		service,
+		source,
+		manifest,
+		marker
+	};
+}
+
+test('Landing refresh builds, replaces only managed Landing, verifies HTTP and prints the preview URL', async (t) => {
+	const { refresh, runtime, service, source, manifest } = await refreshFixture(t);
+	const admin = await frontendFixture(workspace(t));
+	const database = await pocketbaseFixture(workspace(t));
+	try {
+		await start(runtime, [database, admin], 5000);
+		const shared = async () =>
+			(await verify(runtime, [database, admin])).services.map((entry) => entry.pid);
+		const original = await shared();
+		const first = refresh();
+		assert.equal(first.status, 0, first.stderr);
+		const pid = async () => (await verify(runtime, [service])).services[0].pid;
+		const previous = await pid();
+		writeFileSync(source, 'second');
+		const next = refresh();
+		assert.equal(next.status, 0, next.stderr);
+		assert.match(next.stdout, /Landing Studio .*ready.*managed/);
+		assert.ok(next.stdout.includes('https://fixture-' + service.ports[0] + '.example.invalid'));
+		assert.notEqual(await pid(), previous);
+		assert.equal(readFileSync(manifest, 'utf8'), 'second');
+		assert.match(await (await fetch(service.url)).text(), /second/);
+		assert.deepEqual(await shared(), original);
+		assert.equal(readFileSync(database.database, 'utf8'), 'synthetic persistent data');
+	} finally {
+		await stop(runtime, [admin]);
+		await stop(runtime, [database], []);
+	}
+});
+
+test('Landing refresh preserves the serving process and files on failed, stale or racing builds', async (t) => {
+	const { refresh, runtime, service, source, manifest } = await refreshFixture(t);
+	const first = refresh();
+	assert.equal(first.status, 0, first.stderr);
+	const [before] = (await verify(runtime, [service])).services;
+	for (const [mode, message] of [
+		['fail', /build failed/],
+		['stale', /preview is stale/],
+		['changed', /inputs changed|preview is stale/]
+	]) {
+		writeFileSync(source, mode);
+		const result = refresh();
+		assert.equal(result.status, 1, result.stderr);
+		assert.match(result.stderr, message);
+		if (mode === 'fail') assert.match(result.stderr, /Fixture compiler diagnostic/);
+		assert.doesNotMatch(result.stdout, /ready|example.invalid/);
+		assert.equal(readFileSync(manifest, 'utf8'), 'first');
+		assert.equal((await status(runtime, [service])).services[0].pid, before.pid);
+		assert.match(await (await fetch(service.url)).text(), /first/);
+	}
+});
+
+test('Landing refresh rejects an external preview before building or signalling it', async (t) => {
+	const { refresh, service, marker } = await refreshFixture(t);
+	landingBuild(service.cwd);
+	const child = await external(t, service, service.args, {
+		POCKETBASE_URL: 'http://127.0.0.1:8090'
+	});
+	const result = refresh();
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /external or ownership/);
+	assert.equal(existsSync(marker), false);
+	assert.equal(child.exitCode, null);
+	assert.match(await (await fetch(service.url)).text(), /synthetic output/);
+});
+
+test('Landing refresh requires explicit profile and matching worktree and branch', async (t) => {
+	const { run, refresh, service, marker } = await refreshFixture(t);
+	for (const flags of [
+		[],
+		['--profile', 'both'],
+		['--profile', 'admin'],
+		['--profile', 'landing', '--mailpit'],
+		['--profile', 'both', '--profile', 'landing'],
+		['--profile', 'landing', '--worktree', workspace(t)]
+	]) {
+		const result = run(...flags);
+		assert.equal(result.status, 1, result.stderr);
+		assert.match(result.stderr, /Refresh requires|requires worktree/);
+	}
+	git(service.cwd, 'checkout', '-b', 'wrong');
+	assert.match(refresh().stderr, /landing requires.*wrong/);
+	assert.equal(existsSync(marker), false);
+});
+
+test('Landing refresh never announces an unhealthy replacement and retains previous output', async (t) => {
+	const { refresh, source, service } = await refreshFixture(t);
+	landingBuild(service.cwd);
+	writeFileSync(source, 'unhealthy');
+	const result = refresh();
+	assert.equal(result.status, 1, result.stderr);
+	assert.match(result.stderr, /failed readiness/);
+	assert.doesNotMatch(result.stdout, /ready|example.invalid/);
+	const backup = result.stderr.match(/manual recovery at (.+)/)?.[1];
+	assert.ok(backup?.startsWith(join(service.cwd, '.svelte-kit/refresh-')));
+	assert.equal(existsSync(join(dirname(backup), 'build')), false);
+	assert.equal(readFileSync(join(backup, 'server/manifest.js'), 'utf8'), 'synthetic output');
+});
+
+test('Landing refresh serves a disposable SvelteKit production build via Vite preview', async (t) => {
+	const { service, refresh } = await refreshFixture(t);
+	const { cwd } = service;
+	// Use the already installed toolchain with only synthetic source and configuration.
+	renameSync(join(cwd, 'node_modules'), join(cwd, 'synthetic-modules'));
+	symlinkSync(
+		new URL('../node_modules', import.meta.url).pathname,
+		join(cwd, 'node_modules'),
+		'dir'
+	);
+	writeFileSync(
+		join(cwd, 'package.json'),
+		JSON.stringify({
+			type: 'module',
+			scripts: {
+				build:
+					"node -e \"if(require('node:fs').existsSync('pocketbase/pb_data')) process.exit(1)\" && vite build"
+			}
+		})
+	);
+	writeFileSync(
+		join(cwd, 'vite.config.js'),
+		"import { sveltekit } from '@sveltejs/kit/vite'; export default { plugins:[sveltekit()] };"
+	);
+	writeFileSync(
+		join(cwd, 'src/app.html'),
+		'<!doctype html><html><head>%sveltekit.head%</head><body><div>%sveltekit.body%</div></body></html>'
+	);
+	mkdirSync(join(cwd, 'pocketbase/pb_hooks'), { recursive: true });
+	writeFileSync(
+		join(cwd, 'pocketbase/pb_hooks/tee_time_zones.json'),
+		JSON.stringify({ label: 'Fixture timezone' })
+	);
+	writeFileSync(
+		join(cwd, 'pocketbase/pb_hooks/title_sponsor_pilot.json'),
+		JSON.stringify({ label: 'Fixture sponsor' })
+	);
+	mkdirSync(join(cwd, 'pocketbase/pb_data'));
+	writeFileSync(join(cwd, 'pocketbase/pb_data/data.db'), 'synthetic database');
+	mkdirSync(join(cwd, 'src/routes'));
+	writeFileSync(
+		join(cwd, 'src/routes/+page.svelte'),
+		`<script>
+    import zones from '../../pocketbase/pb_hooks/tee_time_zones.json';
+    import sponsors from '../../pocketbase/pb_hooks/title_sponsor_pilot.json';
+</script>
+<svelte:head><title>FliHub fixture</title></svelte:head>
+<h1>Isolated preview</h1>
+<p>{zones.label} {sponsors.label}</p>`
+	);
+	const result = refresh();
+	assert.equal(result.status, 0, result.stderr);
+	const html = await (await fetch(service.url)).text();
+	assert.match(html, /Isolated preview/);
+	assert.match(html, /Fixture timezone/);
+	assert.match(html, /Fixture sponsor/);
+	const zones = join(cwd, 'pocketbase/pb_hooks/tee_time_zones.json');
+	writeFileSync(zones, JSON.stringify({ label: 'Updated timezone' }));
+	utimesSync(zones, new Date(), new Date(Date.now() + 60000));
+	assert.throws(() => assertLandingPreviewFreshness(cwd), /preview is stale/);
+
+	assert.equal(readFileSync(join(cwd, 'pocketbase/pb_data/data.db'), 'utf8'), 'synthetic database');
+});
