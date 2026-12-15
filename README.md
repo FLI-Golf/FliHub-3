@@ -44,29 +44,31 @@ npm run dev:all -- --profile admin
 npm run dev:all -- --profile both
 ```
 
-| Command                                    | Purpose                                                                    |
-| ------------------------------------------ | -------------------------------------------------------------------------- |
-| `npm run dev:all`                          | Start or reuse legacy Vite dev on `5173`, shared PocketBase and Mailpit    |
-| `npm run dev:all -- --profile landing`     | Start or reuse the Landing Studio Vite preview on `4174`                   |
-| `npm run dev:all -- --profile admin`       | Start or reuse the Admin client Vite development server on `5174`          |
-| `npm run dev:all -- --profile both`        | Start or reuse Landing and Admin together with one shared PocketBase       |
-| `npm run dev:status -- --profile both`     | Show readiness, worktree and branch checks, ownership and Codespaces URLs  |
-| `npm run dev:refresh -- --profile landing` | Build and refresh only Landing Studio on `4174`                            |
-| `npm run dev:verify -- --profile both`     | Require verified listeners, configuration and persistent database identity |
-| `npm run dev:stop -- --profile both`       | Stop managed frontends and retain shared PocketBase                        |
-| `npm run dev:restart -- --profile both`    | Restart managed frontends with the existing shared PocketBase              |
-| `npm run jev:develop`                      | Open the development director                                              |
+| Command                                         | Purpose                                                                    |
+| ----------------------------------------------- | -------------------------------------------------------------------------- |
+| `npm run dev:all`                               | Start or reuse legacy Vite dev on `5173`, shared PocketBase and Mailpit    |
+| `npm run dev:all -- --profile landing`          | Start or reuse the Landing Studio Vite preview on `4174`                   |
+| `npm run dev:all -- --profile admin`            | Start or reuse the Admin client Vite development server on `5174`          |
+| `npm run dev:all -- --profile executive-studio` | Start or reuse the Executive Studio Vite dev server on `5174`              |
+| `npm run dev:all -- --profile both`             | Start or reuse Landing and Admin together with one shared PocketBase       |
+| `npm run dev:status -- --profile both`          | Show readiness, worktree and branch checks, ownership and Codespaces URLs  |
+| `npm run dev:refresh -- --profile landing`      | Build and refresh only Landing Studio on `4174`                            |
+| `npm run dev:verify -- --profile both`          | Require verified listeners, configuration and persistent database identity |
+| `npm run dev:stop -- --profile both`            | Stop managed frontends and retain shared PocketBase                        |
+| `npm run dev:restart -- --profile both`         | Restart managed frontends with the existing shared PocketBase              |
+| `npm run jev:develop`                           | Open the development director                                              |
 
-| Profile | Codespace worktree                         | Required branch                    |
-| ------- | ------------------------------------------ | ---------------------------------- |
-| Landing | `/workspaces/FliHub-3-97-landing-page`     | `feature/97-customer-landing-page` |
-| Admin   | `/workspaces/FliHub-3-admin-organizations` | `feature/admin-organizations`      |
+| Profile          | Codespace worktree                            | Required branch                         |
+| ---------------- | --------------------------------------------- | --------------------------------------- |
+| Landing          | `/workspaces/FliHub-3-97-landing-page`        | `feature/97-customer-landing-page`      |
+| Admin            | `/workspaces/FliHub-3-admin-organizations`    | `feature/admin-organizations`           |
+| Executive Studio | `/workspaces/FliHub-3-124-executive-planning` | `feature/124-executive-planning-studio` |
 
 Startup and status show each frontend’s checked-out branch and short SHA. Compared with the local `origin/main`, **current** means identical commits, **behind** means only main has newer commits, **ahead** means only the frontend has additional commits, and **diverged** means both have unique commits. **Unknown** means Git could not compare them. No fetch runs. The comparison is informational and never blocks startup. Branch and preview checks still apply.
 
 Landing requires a current SvelteKit build in that worktree. Use the explicit refresh command below after changing its source, static assets or build configuration. The manager checks the preview artifacts in `.svelte-kit/output` on startup and verification. `both` checks both worktrees. `--worktree PATH` optionally asserts a designated worktree for the selected profile.
 
-All profiles use PocketBase on `8090` with `/workspaces/FliHub-3/pocketbase/pb_data/data.db`. The manager sets `POCKETBASE_URL=http://127.0.0.1:8090` for its frontend processes. A verified external service can be reused and remains under the operator’s control. Records from earlier versions without a verified manager launch are treated as external. Named stops and restarts retain PocketBase. Legacy stop and restart also retain it while any frontend is listening. Startup is manual and independent of intelligence workflows.
+All profiles use PocketBase on `8090` with `/workspaces/FliHub-3/pocketbase/pb_data/data.db`. The manager sets `POCKETBASE_URL=http://127.0.0.1:8090` for frontend processes. Only Executive Studio reads the operator-approved authorization from `~/.flihub-dev-guardrail/executive-studio.env`; that file is outside the Git repository, is operator-owned with mode `0600`, and is configured locally by the operator. It may contain `POCKETBASE_URL=http://127.0.0.1:8090`, `FLIHUB_PLANNING_DEVELOPMENT=true`, `FLIHUB_PLANNING_ENABLED=true`, `FLIHUB_PLANNING_IDS=<account-id-1>,<account-id-2>`, `FLIHUB_PLANNING_STORAGE=pocketbase`, and `FLIHUB_PLANNING_JEV_MODE=offline`. The manager does not hardcode or write account IDs, and other profiles do not load or receive these authorization values. If the file is missing, malformed, empty, insecure or conflicts with inherited values, Executive Studio startup fails closed with clear operator guidance rather than silently widening authorization. A verified external service can be reused and remains under the operator’s control. Records from earlier versions without a verified manager launch are treated as external. Named stops and restarts retain PocketBase. Legacy stop and restart also retain it while any frontend is listening. Startup is manual and independent of intelligence workflows.
 
 Mailpit uses `8025` for its web UI and `1025` for SMTP. Add `--mailpit` to opt in for a named profile, or `--no-mailpit` to skip it for the legacy stack. Named profile summaries show URLs for ready services when Codespaces forwarding variables are available. The default status command continues to return JSON.
 

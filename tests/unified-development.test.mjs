@@ -9,6 +9,8 @@ import {
 	symlinkSync,
 	existsSync,
 	mkdirSync,
+	chmodSync,
+	statSync,
 	renameSync,
 	copyFileSync,
 	rmSync,
@@ -21,6 +23,7 @@ import { dirname, join } from 'node:path';
 import {
 	assertLandingPreviewFreshness,
 	frontendTargets,
+	loadExecutiveStudioConfiguration,
 	parseProfileArgs,
 	resolveServiceProfile,
 	restart,
@@ -28,6 +31,7 @@ import {
 	status,
 	stop,
 	startupSummary,
+	serviceEnvironment,
 	verify
 } from '../tools/development/services.mjs';
 import { fixtureWorker } from '../tools/intelligence/orchestration/fixture-worker.ts';
@@ -35,6 +39,22 @@ import { createDirector, runWorkflow } from '../tools/intelligence/orchestration
 import { workflowStore } from '../tools/intelligence/orchestration/store.ts';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'flihub-unified-test-'));
+const executiveFixtureConfiguration =
+	[
+		'POCKETBASE_URL=http://127.0.0.1:8090',
+		'FLIHUB_PLANNING_DEVELOPMENT=true',
+		'FLIHUB_PLANNING_ENABLED=true',
+		'FLIHUB_PLANNING_IDS=fixture-one,fixture-two',
+		'FLIHUB_PLANNING_STORAGE=pocketbase',
+		'FLIHUB_PLANNING_JEV_MODE=offline'
+	].join('\n') + '\n';
+const executiveAuthorizationKeys = [
+	'FLIHUB_PLANNING_DEVELOPMENT',
+	'FLIHUB_PLANNING_ENABLED',
+	'FLIHUB_PLANNING_IDS',
+	'FLIHUB_PLANNING_STORAGE',
+	'FLIHUB_PLANNING_JEV_MODE'
+];
 const auth = {
 	objective: 'synthetic_development',
 	files: ['implementation.txt', 'checks.txt'],
@@ -110,6 +130,187 @@ async function reservePort() {
 	});
 	return socket;
 }
+
+test('non-executive startup preserves the existing private executive configuration', async () => {
+	const root = dir();
+	try {
+		const configurationDirectory = join(root, '.flihub-dev-guardrail');
+		mkdirSync(configurationDirectory, { mode: 0o700 });
+		const configuration = join(configurationDirectory, 'executive-studio.env');
+		writeFileSync(configuration, executiveFixtureConfiguration, { mode: 0o600 });
+		const before = readFileSync(configuration);
+		await start(root, []);
+		assert.deepEqual(readFileSync(configuration), before);
+		assert.equal(statSync(configuration).mode & 0o777, 0o600);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('private executive authorization config enforces strict file, key and ID validation', () => {
+	const root = dir();
+	const envPath = join(root, '.flihub-dev-guardrail', 'executive-studio.env');
+	mkdirSync(dirname(envPath), { recursive: true, mode: 0o700 });
+	const writeConfig = (contents = executiveFixtureConfiguration) => {
+		writeFileSync(envPath, contents, { mode: 0o600 });
+		chmodSync(envPath, 0o600);
+	};
+	try {
+		assert.throws(() => loadExecutiveStudioConfiguration(envPath, {}), /missing/);
+
+		writeConfig();
+		assert.deepEqual(loadExecutiveStudioConfiguration(envPath, {}), {
+			POCKETBASE_URL: 'http://127.0.0.1:8090',
+			FLIHUB_PLANNING_DEVELOPMENT: 'true',
+			FLIHUB_PLANNING_ENABLED: 'true',
+			FLIHUB_PLANNING_IDS: 'fixture-one,fixture-two',
+			FLIHUB_PLANNING_STORAGE: 'pocketbase',
+			FLIHUB_PLANNING_JEV_MODE: 'offline'
+		});
+
+		chmodSync(envPath, 0o644);
+		assert.throws(() => loadExecutiveStudioConfiguration(envPath, {}), /mode 0600/);
+		chmodSync(envPath, 0o600);
+		const linkedPath = join(root, 'executive-studio-link.env');
+		symlinkSync(envPath, linkedPath);
+		assert.throws(() => loadExecutiveStudioConfiguration(linkedPath, {}), /regular file/);
+
+		for (const contents of [
+			'',
+			executiveFixtureConfiguration.replace(
+				'FLIHUB_PLANNING_IDS=fixture-one,fixture-two',
+				'FLIHUB_PLANNING_IDS=fixture-one,'
+			),
+			executiveFixtureConfiguration.replace(
+				'FLIHUB_PLANNING_IDS=fixture-one,fixture-two',
+				'FLIHUB_PLANNING_IDS=fixture-one,,fixture-two'
+			),
+			executiveFixtureConfiguration.replace(
+				'FLIHUB_PLANNING_IDS=fixture-one,fixture-two',
+				'FLIHUB_PLANNING_IDS=fixture-one,fixture-one'
+			),
+			executiveFixtureConfiguration.replace(
+				'FLIHUB_PLANNING_IDS=fixture-one,fixture-two',
+				'FLIHUB_PLANNING_IDS=fixture-one,not/valid'
+			),
+			executiveFixtureConfiguration + 'UNEXPECTED=value\n',
+			executiveFixtureConfiguration + 'FLIHUB_PLANNING_ENABLED=true\n',
+			executiveFixtureConfiguration.replace(
+				'POCKETBASE_URL=http://127.0.0.1:8090',
+				'POCKETBASE_URL=http://localhost:8090'
+			),
+			executiveFixtureConfiguration.replace(
+				'FLIHUB_PLANNING_JEV_MODE=offline',
+				'FLIHUB_PLANNING_JEV_MODE=online'
+			),
+			executiveFixtureConfiguration + 'malformed entry\n'
+		]) {
+			writeConfig(contents);
+			assert.throws(() => loadExecutiveStudioConfiguration(envPath, {}));
+		}
+
+		writeConfig();
+		for (const key of ['POCKETBASE_URL', ...executiveAuthorizationKeys]) {
+			assert.throws(
+				() => loadExecutiveStudioConfiguration(envPath, { [key]: 'synthetic-conflict' }),
+				(error) => {
+					assert.match(
+						error.message,
+						/conflicts with the private Executive Studio authorization config/
+					);
+					assert.doesNotMatch(error.message, /synthetic-conflict|fixture-one|fixture-two/);
+					return true;
+				}
+			);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('non-executive profiles need no private config and never inherit executive authorization', async () => {
+	const root = dir();
+	const saved = new Map(
+		['HOME', 'POCKETBASE_URL', 'TYPESAFE_API_KEY', ...executiveAuthorizationKeys].map((key) => [
+			key,
+			process.env[key]
+		])
+	);
+	try {
+		process.env.HOME = root;
+		process.env.POCKETBASE_URL = 'http://127.0.0.1:8090';
+		process.env.TYPESAFE_API_KEY = 'synthetic-provider-key';
+		for (const key of executiveAuthorizationKeys) process.env[key] = 'synthetic-inherited';
+
+		for (const profile of ['default', 'landing', 'admin', 'both']) {
+			for (const service of resolveServiceProfile(profile).definitions) {
+				const environment = serviceEnvironment(service);
+				for (const key of executiveAuthorizationKeys) {
+					assert.equal(environment[key], undefined);
+				}
+				assert.equal(environment.TYPESAFE_API_KEY, undefined);
+			}
+		}
+		assert.equal(frontendTargets.admin.port, frontendTargets['executive-studio'].port);
+		assert.equal(
+			resolveServiceProfile('both').definitions.some(
+				(service) => service.name === 'executive-studio'
+			),
+			false
+		);
+		const pocketbaseEnvironment = serviceEnvironment({ name: 'pocketbase' });
+		const mailpitEnvironment = serviceEnvironment({ name: 'mailpit' });
+		for (const key of executiveAuthorizationKeys) {
+			assert.equal(pocketbaseEnvironment[key], undefined);
+			assert.equal(mailpitEnvironment[key], undefined);
+		}
+
+		await start(join(root, 'state'), []);
+		const configurationDirectory = join(root, '.flihub-dev-guardrail');
+		mkdirSync(configurationDirectory, { mode: 0o700 });
+		const configuration = join(configurationDirectory, 'executive-studio.env');
+		writeFileSync(configuration, executiveFixtureConfiguration, { mode: 0o600 });
+		for (const key of executiveAuthorizationKeys) delete process.env[key];
+		const executiveEnvironment = serviceEnvironment({ name: 'executive-studio' });
+		assert.equal(executiveEnvironment.FLIHUB_PLANNING_IDS, 'fixture-one,fixture-two');
+		assert.equal(executiveEnvironment.FLIHUB_PLANNING_JEV_MODE, 'offline');
+		assert.equal(executiveEnvironment.POCKETBASE_URL, 'http://127.0.0.1:8090');
+		assert.equal(executiveEnvironment.TYPESAFE_API_KEY, undefined);
+	} finally {
+		for (const [key, value] of saved) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('Executive Studio authorization is validated before reusing its frontend', async (t) => {
+	const root = workspace(t);
+	const cwd = workspace(t);
+	const service = await frontendFixture(
+		cwd,
+		'executive-studio',
+		'feature/124-executive-planning-studio'
+	);
+	const child = await external(t, service);
+	const savedHome = process.env.HOME;
+	const keys = [...executiveAuthorizationKeys];
+	const savedValues = new Map(keys.map((key) => [key, process.env[key]]));
+	try {
+		process.env.HOME = root;
+		for (const key of keys) delete process.env[key];
+		await assert.rejects(start(root, [service]), /Executive Studio authorization is missing/);
+		assert.doesNotThrow(() => process.kill(child.pid, 0));
+	} finally {
+		if (savedHome === undefined) delete process.env.HOME;
+		else process.env.HOME = savedHome;
+		for (const [key, value] of savedValues) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+});
 
 test('managed services recognize existing workers, recover partial starts and preserve data on stop', async () => {
 	const root = dir();
@@ -522,6 +723,77 @@ test('healthy frontend listeners in the wrong worktree or with the wrong PocketB
 	});
 	await assert.rejects(verify(state, [wrongEnvironment]), /shared PocketBase URL/);
 	assert.equal(existsSync(join(state, 'services.json')), false);
+});
+
+test('health checks require successful primary responses and identified protected app shells', async (t) => {
+	const verifyFrontend = async (primaryStatus, shellStatus, shell, expected) => {
+		const cwd = workspace(t);
+		const root = workspace(t);
+		const service = await frontendFixture(cwd, 'admin', 'feature/admin');
+		const script = service.args[0];
+		writeFileSync(
+			script,
+			`
+			import { createServer } from 'node:http';
+			createServer((request, response) => {
+				if (request.url === '/@vite/client') {
+					response.writeHead(${primaryStatus});
+					return response.end('createHotContext');
+				}
+				response.writeHead(${shellStatus}, { 'content-type': 'text/html' });
+				response.end(${JSON.stringify(shell)});
+			}).listen(${service.ports[0]}, '127.0.0.1', () => console.log('ready'));
+			`
+		);
+		const child = await external(
+			t,
+			service,
+			[script, service.entry],
+			{ POCKETBASE_URL: 'http://127.0.0.1:8090' },
+			cwd
+		);
+		const report = await status(root, [service]);
+		assert.equal(report.services[0].pid, child.pid);
+		assert.equal(report.services[0].ready, expected);
+		if (!expected) assert.match(report.services[0].issue, /health check failed/);
+	};
+	const recognizedShell =
+		'<html><head><title>FG Sports &amp; Media Group Inc. — One group. Connected businesses.</title></head><body>Sign in</body></html>';
+	await verifyFrontend(200, 401, recognizedShell, true);
+	await verifyFrontend(200, 403, recognizedShell, true);
+	await verifyFrontend(200, 401, '<title>Sign in</title><body>Sign in</body>', false);
+	await verifyFrontend(401, 200, '<title>FliHub fixture</title>', false);
+
+	for (const name of ['pocketbase', 'mailpit']) {
+		const root = workspace(t);
+		const cwd = workspace(t);
+		const port = await freePort();
+		const script = join(cwd, 'protected.mjs');
+		writeFileSync(
+			script,
+			`
+			import { createServer } from 'node:http';
+			createServer((_request, response) => {
+				response.writeHead(401);
+				response.end('{"code":200,"messages":[]}');
+			}).listen(${port}, '127.0.0.1', () => console.log('ready'));
+			`
+		);
+		const service = {
+			name,
+			ports: [port],
+			url: 'http://127.0.0.1:' + port,
+			path: '/',
+			valid: () => true,
+			command: process.execPath,
+			args: [script],
+			cwd
+		};
+		await external(t, service);
+		const report = await status(root, [service]);
+		assert.equal(report.services[0].ready, false);
+		assert.match(report.services[0].issue, /health check failed/);
+	}
 });
 
 function landingBuild(cwd) {

@@ -54,6 +54,15 @@ export const frontendTargets = {
 		entry: 'dev',
 		cwd: '/workspaces/FliHub-3-admin-organizations',
 		summary: 'Admin client'
+	},
+	'executive-studio': {
+		worktree: '/workspaces/FliHub-3-124-executive-planning',
+		branch: 'feature/124-executive-planning-studio',
+		port: 5174,
+		name: 'executive-studio',
+		entry: 'dev',
+		cwd: '/workspaces/FliHub-3-124-executive-planning',
+		summary: 'Executive Studio'
 	}
 };
 
@@ -383,6 +392,134 @@ export function resolveServiceProfile(profile, options = {}) {
 	};
 }
 
+function managerConfigurationPath() {
+	return join(homedir(), '.flihub-dev-guardrail', 'executive-studio.env');
+}
+
+function normalizeExecutivePlanningIds(raw) {
+	if (!raw) {
+		throw new Error(
+			'Missing Executive Studio authorization IDs in ~/.flihub-dev-guardrail/executive-studio.env. Add FLIHUB_PLANNING_IDS=<id>,<id> with the operator-approved executive grants, then retry.'
+		);
+	}
+	const ids = raw.split(',').map((value) => value.trim());
+	if (
+		ids.some((id) => !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id)) ||
+		new Set(ids).size !== ids.length
+	) {
+		throw new Error(
+			'Malformed or duplicate Executive Studio authorization IDs in ~/.flihub-dev-guardrail/executive-studio.env. Use a unique comma-separated list of plain account IDs only.'
+		);
+	}
+	return ids.join(',');
+}
+
+const executiveConfigurationValues = {
+	POCKETBASE_URL: 'http://127.0.0.1:8090',
+	FLIHUB_PLANNING_DEVELOPMENT: 'true',
+	FLIHUB_PLANNING_ENABLED: 'true',
+	FLIHUB_PLANNING_STORAGE: 'pocketbase',
+	FLIHUB_PLANNING_JEV_MODE: 'offline'
+};
+const executiveConfigurationKeys = new Set([
+	...Object.keys(executiveConfigurationValues),
+	'FLIHUB_PLANNING_IDS'
+]);
+
+export function loadExecutiveStudioConfiguration(
+	path = managerConfigurationPath(),
+	inherited = process.env
+) {
+	let info;
+	try {
+		info = lstatSync(path);
+	} catch (error) {
+		if (error.code === 'ENOENT') {
+			throw new Error(
+				'Executive Studio authorization is missing. Create ~/.flihub-dev-guardrail/executive-studio.env with the operator-approved FLIHUB_PLANNING_* values and retry.',
+				{ cause: error }
+			);
+		}
+		throw new Error(
+			'Executive Studio authorization file cannot be accessed. Check its operator ownership and permissions.',
+			{ cause: error }
+		);
+	}
+	if (!info.isFile()) {
+		throw new Error(
+			'Executive Studio authorization must be a regular file at ~/.flihub-dev-guardrail/executive-studio.env.'
+		);
+	}
+	if (uid === undefined || info.uid !== uid) {
+		throw new Error(
+			'Executive Studio authorization file is not owned by the current operator. Fix the file ownership before startup.'
+		);
+	}
+	if ((info.mode & 0o777) !== 0o600) {
+		throw new Error(
+			'Executive Studio authorization file must remain mode 0600 at ~/.flihub-dev-guardrail/executive-studio.env for trusted local operator configuration.'
+		);
+	}
+	let contents;
+	try {
+		contents = readFileSync(path, 'utf8');
+	} catch (error) {
+		throw new Error(
+			'Executive Studio authorization file cannot be read. Check its operator ownership and permissions.',
+			{ cause: error }
+		);
+	}
+	const env = {};
+	for (const line of contents.split(/\r?\n/)) {
+		const trimmed = line.trim();
+		if (!trimmed || trimmed.startsWith('#')) continue;
+		const index = line.indexOf('=');
+		if (index === -1) {
+			throw new Error(
+				'Malformed Executive Studio authorization entry in ~/.flihub-dev-guardrail/executive-studio.env.'
+			);
+		}
+		const key = line.slice(0, index).trim();
+		const value = line.slice(index + 1).trim();
+		if (!key || !value || !executiveConfigurationKeys.has(key)) {
+			throw new Error(
+				'Unexpected or empty Executive Studio authorization key or value in ~/.flihub-dev-guardrail/executive-studio.env.'
+			);
+		}
+		if (Object.hasOwn(env, key)) {
+			throw new Error(
+				'Duplicate Executive Studio authorization key in ~/.flihub-dev-guardrail/executive-studio.env.'
+			);
+		}
+		env[key] = value;
+	}
+	for (const [key, expected] of Object.entries(executiveConfigurationValues)) {
+		if (env[key] !== expected) {
+			throw new Error(
+				'Executive Studio authorization config is missing or invalid for ' +
+					key +
+					'. Check the local PocketBase URL and offline configuration.'
+			);
+		}
+	}
+	if (!env.FLIHUB_PLANNING_IDS) {
+		throw new Error(
+			'Executive Studio authorization config is missing FLIHUB_PLANNING_IDS. Set the approved executive grants in ~/.flihub-dev-guardrail/executive-studio.env.'
+		);
+	}
+	env.FLIHUB_PLANNING_IDS = normalizeExecutivePlanningIds(env.FLIHUB_PLANNING_IDS);
+	for (const key of executiveConfigurationKeys) {
+		if (inherited[key] !== undefined && inherited[key] !== env[key]) {
+			throw new Error(
+				'An inherited ' +
+					key +
+					' conflicts with the private Executive Studio authorization config. Remove the inherited value and use the private config instead.'
+			);
+		}
+	}
+	return env;
+}
+
 function privateDirectory(path, create) {
 	if (create)
 		try {
@@ -677,19 +814,28 @@ function connected(port) {
 	});
 }
 
+function appShellLooksHealthy(body) {
+	return /<title[^>]*>[^<]*(?:FliHub|FG Sports (?:&amp;|&) Media Group Inc\.)/.test(body);
+}
+
 async function health(service) {
 	try {
 		const response = await fetch(service.url + service.path, {
 			signal: AbortSignal.timeout(1000),
 			redirect: 'error'
 		});
-		if (!response.ok || !service.valid(await response.text())) return false;
+		const primary = await response.text();
+		if (!response.ok || !service.valid(primary)) return false;
 		if (service.page) {
 			const app = await fetch(service.url + service.page, {
 				signal: AbortSignal.timeout(15000),
 				redirect: 'error'
 			});
-			if (!app.ok || !/<title[^>]*>FliHub/.test(await app.text())) return false;
+			const html = await app.text();
+			const protectedShell = [401, 403].includes(app.status);
+			if ((!app.ok && (!protectedShell || !service.entry)) || !appShellLooksHealthy(html)) {
+				return false;
+			}
 		}
 		return service.ports.length === 1 || (await connected(service.ports[1]));
 	} catch {
@@ -745,16 +891,26 @@ function preflight(definitions) {
 	}
 }
 
-function serviceEnvironment(service) {
+export function serviceEnvironment(service) {
 	const env = { ...process.env };
 	delete env.TYPESAFE_API_KEY;
 	delete env[launchTokenKey];
-	if (service.name !== 'pocketbase' && service.name !== 'mailpit')
+	for (const key of Object.keys(env)) {
+		if (key.startsWith('FLIHUB_PLANNING_')) delete env[key];
+	}
+	if (service.name !== 'pocketbase' && service.name !== 'mailpit') {
 		env.POCKETBASE_URL = pocketbaseUrl;
+	}
+	if (service.name === 'executive-studio') {
+		Object.assign(env, loadExecutiveStudioConfiguration());
+	}
 	return env;
 }
 
 export async function start(directory = runtime, definitions = services, readinessMs = 45_000) {
+	if (definitions.some((service) => service.name === 'executive-studio')) {
+		loadExecutiveStudioConfiguration();
+	}
 	preflight(definitions);
 	const metadata = records(directory);
 	const existing = await Promise.all(
