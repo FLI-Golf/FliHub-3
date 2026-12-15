@@ -69,3 +69,46 @@ routerAdd(
 	},
 	$apis.requireSuperuserAuth()
 );
+
+routerAdd(
+	'GET',
+	'/api/flihub/platform-admin/organizations',
+	(e) => {
+		e.response.header().set('Cache-Control', 'private, no-store');
+
+		const [grant] = e.app.findRecordsByFilter(
+			'platform_admin_grants',
+			'account = {:account}',
+			'',
+			1,
+			0,
+			{ account: e.auth.id }
+		);
+		if (!grant) throw new ForbiddenError('Platform Administrator access is required.');
+
+		const rawPage = e.request.url.query().get('page') || '1';
+		const page = Number(rawPage);
+		const pageSize = 25;
+		if (!/^[1-9][0-9]*$/.test(rawPage) || !Number.isSafeInteger(page * pageSize)) {
+			throw new BadRequestError('Expected a positive page number.');
+		}
+
+		const records = e.app.findRecordsByFilter(
+			'organizations',
+			'',
+			'name,id',
+			pageSize + 1,
+			(page - 1) * pageSize
+		);
+		return e.json(200, {
+			page,
+			hasNext: records.length > pageSize,
+			organizations: records.slice(0, pageSize).map((record) => ({
+				name: record.getString('name') || null,
+				type: record.getString('profile') || record.getString('template') || null,
+				setupStatus: record.getBool('onboarded') ? 'Complete' : 'Incomplete'
+			}))
+		});
+	},
+	$apis.requireAuth('users')
+);
