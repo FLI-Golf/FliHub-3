@@ -1,5 +1,6 @@
 import { dev } from '$app/env';
 import { canAccessStudio } from '$lib/server/planning/studio';
+import { canAccessPlatformAdministration } from '$lib/server/platform-admin';
 import type { LayoutServerLoad } from './$types';
 import { getPocketBaseUrl } from '$lib/server/pocketbase';
 import { listMyMemberships, resolveActiveOrgId, toUserDTO } from '$lib/server/auth';
@@ -34,6 +35,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, route }) => {
 		/** The user's organization memberships (empty array when signed in with none). */
 		memberships,
 		/** The active organization id, validated against memberships. */
-		activeOrgId
+		activeOrgId,
+		platformAdmin: await canAccessPlatformAdministration(locals)
 	};
 };

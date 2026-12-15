@@ -104,7 +104,7 @@ test('isolated planning upgrade, transactions, application and database restarts
 	const serve = (env = {}) =>
 		start(bin, [...flags, 'serve', '--http=' + listen + ':' + pbPort], base + '/api/health', env);
 	// Read only the disposable database and install two narrowly scoped failure triggers.
-	function sql(program) {
+	function sql(program, database = data) {
 		const result = spawnSync(
 			'python3',
 			[
@@ -114,15 +114,17 @@ path=pathlib.Path(sys.argv[1]).resolve()
 assert path.parent.parent.name.startswith("planning-fixture-") and path.is_file()
 with sqlite3.connect(path) as db:
  ${program}`,
-				join(data, 'data.db')
+				join(database, 'data.db')
 			],
 			{ encoding: 'utf8', cwd: tmp, env: clean }
 		);
 		assert.equal(result.status, 0, result.stderr);
 		return result.stdout.trim();
 	}
-	const query = (q) =>
-		JSON.parse(sql('print(json.dumps(db.execute(' + JSON.stringify(q) + ').fetchall()))'));
+	const query = (q, database = data) =>
+		JSON.parse(
+			sql('print(json.dumps(db.execute(' + JSON.stringify(q) + ').fetchall()))', database)
+		);
 	cpSync(join(pbRoot, 'pb_migrations'), migrations, { recursive: true });
 	cpSync(join(pbRoot, 'pb_hooks'), hooks, { recursive: true });
 	cpSync(join(root, 'src/lib/capabilities'), join(tmp, 'src/lib/capabilities'), {
@@ -150,15 +152,20 @@ with sqlite3.connect(path) as db:
 	const first = await registerVerifiedUser('blue@example.com', 'Blue Planner');
 	const second = await registerVerifiedUser('green@example.com', 'Green Planner');
 	const outsider = await registerVerifiedUser('outside@example.com', 'Other');
+	const ordinary = await registerVerifiedUser('ordinary@example.com', 'Ordinary');
 	const pending = await registerUser('pending@example.com', 'Pending');
 	await createOrg(outsider, 'Unrelated fixture league');
+	for (const client of [first, outsider])
+		await admin.send(`/api/flihub/platform-admin/grant/${client.authStore.record.id}`, {
+			method: 'POST'
+		});
 	await stop(server);
 	const unrelated = () =>
 		['users', 'organizations', 'memberships'].map((table) =>
 			query('SELECT * FROM ' + table + ' ORDER BY id')
 		);
 	const before = unrelated();
-	assert.equal(before[0].length, 4);
+	assert.equal(before[0].length, 5);
 	assert.ok(before[1].length && before[2].length);
 	cpSync(join(pbRoot, 'executive-planning/migrations'), migrations, { recursive: true });
 	cpSync(join(pbRoot, 'executive-planning/hooks'), hooks, { recursive: true });
@@ -177,8 +184,47 @@ with sqlite3.connect(path) as db:
 	cli(['migrate', 'up'], 'up');
 	cli(['migrate', 'up']);
 	assert.deepEqual(unrelated(), before);
+	const combined = join(tmp, 'combined-migrations');
+	cpSync(migrations, combined, { recursive: true });
+	cpSync(join(pbRoot, 'executive-planning/jev'), combined, { recursive: true });
+	const platformMigration = '1795046425_platform_administration.js';
+	const planningMigration = '1795046425_executive_planning.js';
+	const jevMigration = '1795046426_executive_planning_jev.js';
+	const checkCombined = (database) => {
+		const rows = query('SELECT * FROM _migrations ORDER BY applied', database);
+		for (const file of [platformMigration, planningMigration, jevMigration])
+			assert.equal(rows.filter((row) => row.includes(file)).length, 1, file);
+		const names = query("SELECT name FROM sqlite_master WHERE type='table'", database).flat();
+		for (const name of [
+			'platform_admin_grants',
+			'platform_admin_audit',
+			'executive_objectives',
+			'executive_activity'
+		])
+			assert.ok(names.includes(name), name);
+		const fields = query('PRAGMA table_info(executive_activity)', database).map((row) => row[1]);
+		assert.ok(fields.includes('requestId'));
+	};
+	flags[1] = '--migrationsDir=' + combined;
+	const combinedFresh = join(tmp, 'combined-fresh');
+	flags[0] = '--dir=' + combinedFresh;
+	cli(['migrate', 'up'], 'up');
+	checkCombined(combinedFresh);
+	const freshHistory = query('SELECT * FROM _migrations ORDER BY applied', combinedFresh);
+	const position = (file) => freshHistory.findIndex((row) => row.includes(file));
+	assert.ok(position(planningMigration) < position(platformMigration));
+	assert.ok(position(platformMigration) < position(jevMigration));
+	const executiveFirst = join(tmp, 'executive-first');
+	flags[0] = '--dir=' + executiveFirst;
+	rmSync(join(combined, platformMigration));
+	cli(['migrate', 'up'], 'up');
+	cpSync(join(migrations, platformMigration), join(combined, platformMigration));
+	cli(['migrate', 'up'], 'up');
+	checkCombined(executiveFirst);
+	flags[0] = '--dir=' + data;
+	flags[1] = '--migrationsDir=' + migrations;
 	t.diagnostic(
-		'Upgrade, empty downgrade, re-upgrade and unrelated users, organization and memberships verified.'
+		'Both same-prefix migration filenames and Jev verified in fresh, platform-first and executive-first databases.'
 	);
 	sql(`db.executescript("""CREATE TRIGGER reject_activity BEFORE INSERT ON executive_activity
  WHEN NEW.comment='fail-activity' BEGIN SELECT RAISE(ABORT,'injected event failure'); END;
@@ -203,6 +249,16 @@ with sqlite3.connect(path) as db:
 	await assert.rejects(send(pending), { status: 403 });
 	await stop(server);
 	server = await serve(env);
+	const platformDirectory = '/api/flihub/platform-admin/organizations';
+	for (const client of [first, outsider])
+		assert.ok((await client.send(platformDirectory)).organizations);
+	for (const client of [second, ordinary])
+		await assert.rejects(client.send(platformDirectory), { status: 403 });
+	await assert.rejects(first.send(platformDirectory, { method: 'POST' }), (error) =>
+		[404, 405].includes(error.status)
+	);
+	await assert.rejects(send(ordinary), { status: 403 });
+	assert.equal((await first.collection('memberships').getList()).totalItems, 0);
 	const initial = await read(first);
 	assert.deepEqual(await read(second), initial);
 	assert.equal(initial.length, 12);
@@ -327,6 +383,7 @@ with sqlite3.connect(path) as db:
 	await stop(server);
 	cpSync(join(pbRoot, 'executive-planning/jev'), migrations, { recursive: true });
 	cli(['migrate', 'up'], 'up');
+	checkCombined(data);
 	cli(['migrate', 'down', '1'], 'down-empty');
 	cli(['migrate', 'up'], 'up');
 	server = await serve(env);
@@ -446,6 +503,41 @@ with sqlite3.connect(path) as db:
 	}
 	let appServer = await startApp();
 	await verifyPage();
+	async function appGet(client, pathname) {
+		return fetch(appUrl + pathname, {
+			headers: { cookie: client.authStore.exportToCookie({}, 'pb_auth').split(';')[0] }
+		});
+	}
+	for (const [client, studio, platform] of [
+		[first, true, true],
+		[second, true, false],
+		[outsider, false, true],
+		[ordinary, false, false]
+	]) {
+		const studioResponse = await page(client);
+		assert.equal(studioResponse.status, studio ? 200 : 403);
+		const adminResponse = await appGet(client, '/admin');
+		assert.equal(adminResponse.status, platform ? 200 : 403);
+		assert.equal((await appGet(client, '/admin/organizations')).status, platform ? 200 : 403);
+		assert.equal((await appGet(client, '/admin/organizations/data')).status, platform ? 200 : 403);
+		const accountResponse = await appGet(client, '/account?choose=1');
+		assert.equal(accountResponse.status, 200);
+		const html = await accountResponse.text();
+		const header = html.split('</header>')[0];
+		assert.equal(header.includes('Executive Studio'), studio);
+		assert.equal(header.includes('Admin'), platform);
+	}
+	const directoryWrite = await fetch(appUrl + '/admin/organizations/data', {
+		method: 'POST',
+		headers: {
+			cookie: first.authStore.exportToCookie({}, 'pb_auth').split(';')[0],
+			origin: appUrl,
+			'content-type': 'application/json'
+		},
+		body: '{}'
+	});
+	assert.equal(directoryWrite.status, 405);
+	t.diagnostic('Independent platform-only, executive-only, both and ordinary access verified.');
 	assert.equal((await page(outsider)).status, 403);
 	assert.equal((await page(outsider, payload)).status, 403);
 	assert.equal((await page(first, { ...payload, actor: 'Fake' })).status, 400);
