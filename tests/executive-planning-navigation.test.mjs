@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { canAccessStudio } from '../src/lib/server/planning/studio.ts';
+
+const env = { FLIHUB_PLANNING_ENABLED: 'true', FLIHUB_PLANNING_IDS: 'first, second' };
+const session = (id) => ({ sessionVerified: true, user: { id, verified: true } });
+
+test('both authorized executives see navigation', () => {
+	for (const id of ['first', 'second']) assert.equal(canAccessStudio(session(id), true, env), true);
+});
+
+test('navigation is hidden for unverified or unauthorized users and outside enabled development', () => {
+	const user = session('first');
+	for (const locals of [
+		{},
+		session('other'),
+		{ ...user, sessionVerified: false },
+		{ ...user, user: { ...user.user, verified: false } }
+	])
+		assert.equal(canAccessStudio(locals, true, env), false);
+	assert.equal(canAccessStudio(user, false, env), false);
+	assert.equal(canAccessStudio(user, true, { ...env, FLIHUB_PLANNING_ENABLED: 'false' }), false);
+	assert.equal(canAccessStudio(user, true, { FLIHUB_PLANNING_ENABLED: 'true' }), false);
+});
+
+test('desktop and mobile gate the active Studio link immediately before Activities', () => {
+	const header = readFileSync(new URL('../src/routes/+layout.svelte', import.meta.url), 'utf8');
+	const navs = header.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/g);
+	assert.equal(navs.length, 2);
+	for (const nav of navs) {
+		assert.match(
+			nav,
+			/\{#if data\.showExecutiveStudio\}\s*<Button\s+[^]*?aria-current=\{studioActive \? 'page' : undefined\}[^]*?resolve\('\/development\/planning'\)[^]*?Executive Studio<\/Button\s*>\s*\{\/if\}\s*<Button[^]*?>Activities</
+		);
+	}
+});

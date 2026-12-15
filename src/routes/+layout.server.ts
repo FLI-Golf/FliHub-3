@@ -1,3 +1,5 @@
+import { dev } from '$app/env';
+import { canAccessStudio } from '$lib/server/planning/studio';
 import type { LayoutServerLoad } from './$types';
 import { getPocketBaseUrl } from '$lib/server/pocketbase';
 import { listMyMemberships, resolveActiveOrgId, toUserDTO } from '$lib/server/auth';
@@ -20,6 +22,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, route }) => {
 	}
 
 	return {
+		showExecutiveStudio: canAccessStudio(locals, dev, process.env),
 		pocketbase: {
 			/** Whether a PocketBase instance URL is configured on the server. */
 			configured: url !== null,
