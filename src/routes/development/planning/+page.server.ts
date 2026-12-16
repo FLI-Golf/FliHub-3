@@ -9,6 +9,7 @@ export const load: PageServerLoad = async ({ locals, setHeaders }) => {
 		actor,
 		persistent,
 		jevOffline,
+		hasGuide: Boolean(process.env.FLIHUB_STUDIO_MEDIA_DIR),
 		plans: plans.map((plan) => presentPlan(plan, process.env))
 	};
 };

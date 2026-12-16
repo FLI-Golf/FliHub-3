@@ -5,6 +5,7 @@
 	import { preview } from '$lib/planning/preview';
 	import {
 		Bot,
+		CirclePlay,
 		Target,
 		ListOrdered,
 		BriefcaseBusiness,
@@ -39,11 +40,13 @@
 	let {
 		initial,
 		actor,
+		hasGuide = false,
 		persistent = false,
 		jevOffline = false
 	}: {
 		initial: ReturnType<typeof presentPlan>[];
 		actor: string;
+		hasGuide?: boolean;
 		persistent?: boolean;
 		jevOffline?: boolean;
 	} = $props();
@@ -162,7 +165,12 @@
 			>{jevOffline ? 'Jev · Offline demonstration' : 'Live Jev collaboration · Planned'}</Badge
 		>
 	</div>
-	<h1 class="text-3xl font-semibold tracking-tight">Executive Planning Studio</h1>
+	<div class="flex flex-wrap items-center gap-4">
+		<h1 class="text-3xl font-semibold tracking-tight">Executive Planning Studio</h1>
+		{#if hasGuide}<Button href={resolve('/development/planning/start-here')}
+				><CirclePlay />Start here</Button
+			>{/if}
+	</div>
 	<p class="text-sm text-muted-foreground">
 		Shared as {actor}. Refresh to see others’ edits. {persistent
 			? 'Saved changes persist in PocketBase. Unsaved drafts are local.'

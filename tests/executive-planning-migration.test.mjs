@@ -174,7 +174,9 @@ with sqlite3.connect(path) as db:
 	cli(['migrate', 'up'], 'up');
 	flags[0] = '--dir=' + data;
 	const tables = () =>
-		query("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'executive_%'");
+		query(
+			"SELECT name FROM sqlite_master WHERE type='table' AND name IN ('executive_objectives','executive_activity')"
+		);
 	cli(['migrate', 'up'], '', false);
 	assert.equal(tables().length, 0);
 	cli(['migrate', 'up'], 'up');
@@ -585,5 +587,92 @@ with sqlite3.connect(path) as db:
 	await stop(server);
 	t.diagnostic(
 		'Authenticated SvelteKit restart, PocketBase restart, populated downgrade refusal and cold backup restoration verified.'
+	);
+	// Switch the cold copy to durable grants. Keep using the same user sessions.
+	const access = '/api/flihub/executive-access';
+	env.FLIHUB_EXECUTIVE_MODE = 'roles';
+	server = await serve(env);
+	const id = first.authStore.record.id;
+	const manager = ordinary;
+	const bootstrap = () =>
+		admin.send(access + '/bootstrap/' + manager.authStore.record.id, { method: 'POST' });
+	const change = (action, role, account = id) =>
+		manager.send(access + '/' + action + '/' + encodeURIComponent(role) + '/' + account, {
+			method: 'POST'
+		});
+	const audit = () => manager.send(access + '/audit', { method: 'GET' });
+	await assert.rejects(read(first), { status: 403 });
+	await assert.rejects(first.send(access + '/audit', { method: 'GET' }), { status: 403 });
+	await assert.rejects(
+		first
+			.collection('executive_access_grants')
+			.create({ account: id, role: 'Executive Leadership' }),
+		{ status: 403 }
+	);
+	assert.equal((await bootstrap()).outcome, 'changed');
+	assert.equal((await bootstrap()).outcome, 'unchanged');
+	await assert.rejects(read(manager), { status: 403 });
+	for (const role of ['Executive Leadership', 'Technology Leadership'])
+		assert.equal((await change('grant', role)).outcome, 'changed');
+	await change('grant', 'Executive Leadership', second.authStore.record.id);
+	assert.deepEqual(await read(second), expected);
+	await change('revoke', 'Executive Leadership');
+	assert.deepEqual(await read(first), expected);
+	await change('revoke', 'Technology Leadership');
+	await assert.rejects(read(first), { status: 403 });
+	await assert.rejects(change('grant', 'Executive Leadership', 'missing00000000'), { status: 404 });
+	const history = await audit();
+	assert.equal(history.length, 8);
+	assert.ok(history.every((row) => row.id && row.created && row.actor && row.target && row.role));
+	assert.ok(history.some((row) => row.outcome === 'account_missing'));
+	await stop(server);
+	t.diagnostic(
+		'Dual roles, manager isolation, last-role revocation, audit and saved history verified.'
+	);
+
+	// Simulate the older schema under the already recorded migration filename.
+	// Use a separate directory because the real planning copy contains audit history.
+	const old = join(tmp, 'old');
+	const upgrade = join(tmp, 'upgrade');
+	const legacy = join(tmp, 'legacy-migrations');
+	cpSync(join(pbRoot, 'pb_migrations'), legacy, { recursive: true });
+	const fix = '1795046427_executive_access_audit.js';
+	rmSync(join(legacy, fix));
+	const original = join(legacy, '1795046426_executive_access.js');
+	writeFileSync(
+		original,
+		readFileSync(original, 'utf8')
+			.replace(", 'bootstrap'", '')
+			.replace(", 'account_missing'", '')
+			.replace("{ name: 'created', type: 'autodate', onCreate: true }", '')
+	);
+	flags[0] = '--dir=' + old;
+	flags[1] = '--migrationsDir=' + legacy;
+	cli(['migrate', 'up']);
+	sql(
+		`db.execute("INSERT INTO executive_access_audit (id,actor,target,role,action,outcome) VALUES ('oldaudit0000001','fixture','target','Executive Leadership','grant','changed')")`,
+		old
+	);
+	cpSync(old, upgrade, { recursive: true });
+	flags[0] = '--dir=' + upgrade;
+	flags[1] = '--migrationsDir=' + join(pbRoot, 'pb_migrations');
+	cli(['migrate', 'up']);
+	cli(['migrate', 'up']);
+	assert.deepEqual(
+		query('SELECT actor,target,role,action,outcome FROM executive_access_audit', upgrade),
+		[['fixture', 'target', 'Executive Leadership', 'grant', 'changed']]
+	);
+	const fields = JSON.parse(
+		query("SELECT fields FROM _collections WHERE name='executive_access_audit'", upgrade)[0][0]
+	);
+	assert.ok(fields.find((f) => f.name === 'created').onCreate);
+	assert.ok(fields.find((f) => f.name === 'action').values.includes('bootstrap'));
+	assert.ok(fields.find((f) => f.name === 'outcome').values.includes('account_missing'));
+	assert.equal(
+		query("SELECT COUNT(*) FROM _migrations WHERE file LIKE '%executive_access%'", upgrade)[0][0],
+		2
+	);
+	t.diagnostic(
+		'Pre-applied simulated legacy audit migration upgraded on a copy with prior rows intact.'
 	);
 });

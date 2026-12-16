@@ -6,6 +6,7 @@
 
 {#key data}
 	<Studio
+		hasGuide={data.hasGuide}
 		jevOffline={data.jevOffline}
 		initial={data.plans}
 		actor={data.actor}

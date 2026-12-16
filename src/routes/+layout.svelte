@@ -60,6 +60,16 @@
 						{#if data.platformAdmin}
 							<Button variant="ghost" href={resolve('/(app)/admin')}>Admin</Button>
 						{/if}
+						{#if data.executiveAccessManager}
+							<Button variant="ghost" href={resolve('/(app)/admin/executive-access')}
+								>Executive Access</Button
+							>
+						{/if}
+						{#if data.showGuide}
+							<Button variant="ghost" href={resolve('/development/planning/start-here')}
+								>Studio · Start here</Button
+							>
+						{/if}
 						{#if data.showExecutiveStudio}
 							<Button
 								variant={studioActive ? 'secondary' : 'ghost'}
@@ -95,6 +105,16 @@
 				{#if data.user}
 					{#if data.platformAdmin}
 						<Button variant="ghost" size="sm" href={resolve('/(app)/admin')}>Admin</Button>
+					{/if}
+					{#if data.executiveAccessManager}
+						<Button variant="ghost" size="sm" href={resolve('/(app)/admin/executive-access')}
+							>Executive Access</Button
+						>
+					{/if}
+					{#if data.showGuide}
+						<Button variant="ghost" href={resolve('/development/planning/start-here')}
+							>Studio · Start here</Button
+						>
 					{/if}
 					{#if data.showExecutiveStudio}
 						<Button
