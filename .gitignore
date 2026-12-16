@@ -54,3 +54,6 @@ vite.config.ts.timestamp-*
 
 # Private local intelligence experiment evidence
 /.flihub-intelligence/
+
+# Studio recordings belong in private storage, including review cuts.
+*.mp4

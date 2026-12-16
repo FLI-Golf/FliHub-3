@@ -1,8 +1,16 @@
 import { persistent, loadPersistent, savePersistent } from './repository.ts';
 import { error, isHttpError } from '@sveltejs/kit';
+import { hasStudioRole, getExecutiveAccessMode } from '../executive-access.ts';
 
-export function executive(locals: App.Locals, dev: boolean, env: NodeJS.ProcessEnv) {
+export async function executive(locals: App.Locals, dev: boolean, env: NodeJS.ProcessEnv) {
 	if (!dev || env.FLIHUB_PLANNING_ENABLED !== 'true') error(404);
+	const mode = getExecutiveAccessMode(env);
+	if (mode === 'roles') {
+		if (!(await hasStudioRole(locals))) error(403);
+		const user = locals.user;
+		if (!locals.sessionVerified || !user?.id || user.verified !== true) error(401);
+		return String(user.name || 'Executive').slice(0, 60) + ' · ' + user.id;
+	}
 	const user = locals.user;
 	if (!locals.sessionVerified || !user?.id || user.verified !== true) error(401);
 	const ids =
@@ -13,9 +21,9 @@ export function executive(locals: App.Locals, dev: boolean, env: NodeJS.ProcessE
 	return String(user.name || 'Executive').slice(0, 60) + ' · ' + user.id;
 }
 
-export function canAccessStudio(locals: App.Locals, dev: boolean, env: NodeJS.ProcessEnv) {
+export async function canAccessStudio(locals: App.Locals, dev: boolean, env: NodeJS.ProcessEnv) {
 	try {
-		executive(locals, dev, env);
+		await executive(locals, dev, env);
 		return true;
 	} catch (cause) {
 		if (isHttpError(cause)) return false;
@@ -242,7 +250,7 @@ function operation(input: unknown, plans: Plan[], offline = false) {
 }
 export const studio = createStudio();
 export async function workspace(locals: App.Locals, dev: boolean, env: NodeJS.ProcessEnv) {
-	const actor = executive(locals, dev, env);
+	const actor = await executive(locals, dev, env);
 	const stored = persistent(env);
 	const plans = stored
 		? await loadPersistent(locals, createStudio().snapshot())
@@ -262,7 +270,7 @@ export async function mutate(
 	request: Request,
 	url: URL
 ) {
-	const actor = executive(locals, dev, env);
+	const actor = await executive(locals, dev, env);
 	if (
 		request.headers.get('origin') !== url.origin ||
 		request.headers.get('content-type') !== 'application/json'

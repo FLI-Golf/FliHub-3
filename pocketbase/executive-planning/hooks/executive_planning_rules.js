@@ -1,10 +1,28 @@
 const fields = ['objective', 'business', 'technical', 'priority'];
 function authorize(e) {
-	const ids = ($os.getenv('FLIHUB_PLANNING_IDS') || '').split(',').map((id) => id.trim());
 	if (
 		$os.getenv('FLIHUB_PLANNING_STORAGE') !== 'pocketbase' ||
 		$os.getenv('FLIHUB_PLANNING_ENABLED') !== 'true' ||
-		$os.getenv('FLIHUB_PLANNING_DEVELOPMENT') !== 'true' ||
+		$os.getenv('FLIHUB_PLANNING_DEVELOPMENT') !== 'true'
+	)
+		throw new NotFoundError();
+
+	if ($os.getenv('FLIHUB_EXECUTIVE_MODE') === 'roles') {
+		if (!e.auth || !e.auth.getBool('verified')) throw new ForbiddenError();
+		const [grant] = e.app.findRecordsByFilter(
+			'executive_access_grants',
+			'account = {:account} && (role = "Executive Leadership" || role = "Technology Leadership")',
+			'',
+			1,
+			0,
+			{ account: e.auth.id }
+		);
+		if (!grant) throw new ForbiddenError();
+		return 'blue';
+	}
+
+	const ids = ($os.getenv('FLIHUB_PLANNING_IDS') || '').split(',').map((id) => id.trim());
+	if (
 		ids.length > 2 ||
 		!ids.every((id) => /^[a-zA-Z0-9_]{15}$/.test(id)) ||
 		new Set(ids).size !== ids.length

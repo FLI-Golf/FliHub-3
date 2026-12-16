@@ -6,11 +6,12 @@ import { canAccessStudio } from '../src/lib/server/planning/studio.ts';
 const env = { FLIHUB_PLANNING_ENABLED: 'true', FLIHUB_PLANNING_IDS: 'first, second' };
 const session = (id) => ({ sessionVerified: true, user: { id, verified: true } });
 
-test('both authorized executives see navigation', () => {
-	for (const id of ['first', 'second']) assert.equal(canAccessStudio(session(id), true, env), true);
+test('both authorized executives see navigation', async () => {
+	for (const id of ['first', 'second'])
+		assert.equal(await canAccessStudio(session(id), true, env), true);
 });
 
-test('navigation is hidden for unverified or unauthorized users and outside enabled development', () => {
+test('navigation is hidden for unverified or unauthorized users and outside enabled development', async () => {
 	const user = session('first');
 	for (const locals of [
 		{},
@@ -18,10 +19,13 @@ test('navigation is hidden for unverified or unauthorized users and outside enab
 		{ ...user, sessionVerified: false },
 		{ ...user, user: { ...user.user, verified: false } }
 	])
-		assert.equal(canAccessStudio(locals, true, env), false);
-	assert.equal(canAccessStudio(user, false, env), false);
-	assert.equal(canAccessStudio(user, true, { ...env, FLIHUB_PLANNING_ENABLED: 'false' }), false);
-	assert.equal(canAccessStudio(user, true, { FLIHUB_PLANNING_ENABLED: 'true' }), false);
+		assert.equal(await canAccessStudio(locals, true, env), false);
+	assert.equal(await canAccessStudio(user, false, env), false);
+	assert.equal(
+		await canAccessStudio(user, true, { ...env, FLIHUB_PLANNING_ENABLED: 'false' }),
+		false
+	);
+	assert.equal(await canAccessStudio(user, true, { FLIHUB_PLANNING_ENABLED: 'true' }), false);
 });
 
 test('desktop and mobile gate the active Studio link immediately before Activities', () => {

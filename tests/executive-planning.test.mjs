@@ -30,22 +30,22 @@ const comment = (plan) => ({
 	id: plan.id,
 	version: plan.version
 });
-test('both grants have identical access', () => {
+test('both grants have identical access', async () => {
 	for (const id of ['one', 'two'])
-		assert.equal(executive(session(id), true, env), 'Planner · ' + id);
+		assert.equal(await executive(session(id), true, env), 'Planner · ' + id);
 });
-test('disabled, production, missing grants and unverified sessions fail closed', () => {
+test('disabled, production, missing grants and unverified sessions fail closed', async () => {
 	const user = session('one');
-	assert.throws(() => executive(user, false, env), { status: 404 });
-	assert.throws(() => executive(user, true, {}), { status: 404 });
-	assert.throws(() => executive(user, true, { FLIHUB_PLANNING_ENABLED: 'true' }), { status: 403 });
-	assert.throws(() => executive(session('other'), true, env), { status: 403 });
+	await assert.rejects(executive(user, false, env), { status: 404 });
+	await assert.rejects(executive(user, true, {}), { status: 404 });
+	await assert.rejects(executive(user, true, { FLIHUB_PLANNING_ENABLED: 'true' }), { status: 403 });
+	await assert.rejects(executive(session('other'), true, env), { status: 403 });
 	for (const locals of [
 		{},
 		{ ...user, sessionVerified: false },
 		{ ...user, user: { id: 'one', verified: false } }
 	])
-		assert.throws(() => executive(locals, true, env), { status: 401 });
+		await assert.rejects(executive(locals, true, env), { status: 401 });
 });
 test('direct writes reject forged identities, cross-origin, oversized and unauthorized input', async () => {
 	const body = comment(studio.snapshot()[0]);
