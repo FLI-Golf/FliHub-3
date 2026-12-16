@@ -128,3 +128,22 @@ and token expiration are unchanged.
 Note: a Codespace forwarded port set to **private** requires you to be signed in
 to GitHub in the browser that opens the link. That is expected and keeps the dev
 app private; make the port public only if you understand the exposure.
+
+### Platform Administrator access
+
+For issue #117, the platform owner authorizes a designated PocketBase operator to
+grant or revoke the role for an exact FliHub `users` record ID. Confirm the target
+in the intended database before applying a change. Use a fresh, individually
+attributable PocketBase superuser sign-in and send
+`POST /api/flihub/platform-admin/grant/<account-id>` or
+`POST /api/flihub/platform-admin/revoke/<account-id>` to that instance with the
+superuser session token in the `Authorization` header. The endpoint accepts no body.
+Keep the token out of shell history and shared logs.
+
+Check the response outcome and the corresponding `platform_admin_audit` record
+in the PocketBase dashboard. The audit stores the operator ID, target account ID,
+action, outcome and timestamp. Successful changes and their audit records commit
+together. Repeating an operation returns `unchanged`. An unknown account returns
+404 and records `account_missing`. Reviewers can refresh the signed-in welcome
+screen and open `/admin` after a grant. After revocation, the same session receives
+403 at `/admin` on its next request, and refreshing the welcome screen removes Admin.

@@ -33,6 +33,25 @@ Plan for one application-level Platform Administrator role. Introduce additional
 
 Before implementation, evaluate secure initial provisioning, administrator assignment and revocation, privilege escalation prevention, fresh authentication for sensitive operations, server-side checks, cross-organization boundaries and sensitive information minimization. Define administrative audit requirements, account recovery and emergency access, and production security and operational acceptance criteria. Schema and implementation mechanism decisions belong to separately authorized work.
 
+### PA-1 decision for #117
+
+The platform owner authorizes provisioning by exact FliHub account ID. A designated
+operator uses an individually attributable PocketBase superuser session to apply or
+revoke the grant through the dedicated operator endpoint. The same authority handles
+recovery and emergency revocation. Require a fresh operator sign-in before each
+operation. The application role has no delegation capability.
+
+Grant state is separate from the user profile and organization memberships. The
+operator operation records the authenticated infrastructure actor ID, target
+application account ID, requested action, outcome, and timestamp. State and audit
+changes commit together. The signed-in header and protected destination consult
+the current grant using the request's freshly verified application account ID.
+The destination enforces access even when the user visits it directly and requires
+no organization membership.
+
+This slice authorizes entry to the landing page only. Production enablement,
+recovery rehearsal, and acceptance remain subject to PA-7.
+
 ## Future console
 
 Plan a separate protected Platform Administration experience with independently authorized access and navigation. Proposed areas are Platform overview, Organizations, Users, Activity and capability administration, Intelligence administration, System health, Usage and costs, Security, Audit history, and Settings. These are candidate navigation areas. Each view and action needs its own scope and authorization requirements.

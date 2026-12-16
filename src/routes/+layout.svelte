@@ -11,6 +11,7 @@
 
 	let { children, data }: LayoutProps = $props();
 
+	const studioActive = $derived(page.route.id === '/development/planning');
 	const publicLanding = $derived(
 		(page.route.id === '/' && !data.user) ||
 			page.route.id === '/corporate' ||
@@ -56,6 +57,26 @@
 				<Badge variant="secondary">{buildStatus.label}</Badge>
 				<nav class="ml-auto hidden items-center gap-1 sm:flex">
 					{#if data.user}
+						{#if data.platformAdmin}
+							<Button variant="ghost" href={resolve('/(app)/admin')}>Admin</Button>
+						{/if}
+						{#if data.executiveAccessManager}
+							<Button variant="ghost" href={resolve('/(app)/admin/executive-access')}
+								>Executive Access</Button
+							>
+						{/if}
+						{#if data.showGuide}
+							<Button variant="ghost" href={resolve('/development/planning/start-here')}
+								>Studio · Start here</Button
+							>
+						{/if}
+						{#if data.showExecutiveStudio}
+							<Button
+								variant={studioActive ? 'secondary' : 'ghost'}
+								aria-current={studioActive ? 'page' : undefined}
+								href={resolve('/development/planning')}>Executive Studio</Button
+							>
+						{/if}
 						<Button variant="ghost" href={`${resolve('/(app)/account')}?choose=1`}
 							>Activities</Button
 						>
@@ -82,6 +103,27 @@
 			</div>
 			<nav class="flex items-center gap-1 overflow-x-auto border-t px-4 py-2 sm:hidden">
 				{#if data.user}
+					{#if data.platformAdmin}
+						<Button variant="ghost" size="sm" href={resolve('/(app)/admin')}>Admin</Button>
+					{/if}
+					{#if data.executiveAccessManager}
+						<Button variant="ghost" size="sm" href={resolve('/(app)/admin/executive-access')}
+							>Executive Access</Button
+						>
+					{/if}
+					{#if data.showGuide}
+						<Button variant="ghost" href={resolve('/development/planning/start-here')}
+							>Studio · Start here</Button
+						>
+					{/if}
+					{#if data.showExecutiveStudio}
+						<Button
+							size="sm"
+							variant={studioActive ? 'secondary' : 'ghost'}
+							aria-current={studioActive ? 'page' : undefined}
+							href={resolve('/development/planning')}>Executive Studio</Button
+						>
+					{/if}
 					<Button variant="ghost" size="sm" href={`${resolve('/(app)/account')}?choose=1`}
 						>Activities</Button
 					>

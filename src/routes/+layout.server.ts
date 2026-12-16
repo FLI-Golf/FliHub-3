@@ -1,3 +1,8 @@
+import { dev } from '$app/env';
+import { canAccessStudio } from '$lib/server/planning/studio';
+import { canAccessPlatformAdministration } from '$lib/server/platform-admin';
+import { guideConfigured } from '$lib/server/planning/guide';
+import { hasStudioRole, canManageExecutiveAccess } from '$lib/server/executive-access';
 import type { LayoutServerLoad } from './$types';
 import { getPocketBaseUrl } from '$lib/server/pocketbase';
 import { listMyMemberships, resolveActiveOrgId, toUserDTO } from '$lib/server/auth';
@@ -20,6 +25,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies, route }) => {
 	}
 
 	return {
+		showGuide: !dev && guideConfigured(dev, process.env) && (await hasStudioRole(locals)),
+		showExecutiveStudio: await canAccessStudio(locals, dev, process.env),
 		pocketbase: {
 			/** Whether a PocketBase instance URL is configured on the server. */
 			configured: url !== null,
@@ -31,6 +38,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies, route }) => {
 		/** The user's organization memberships (empty array when signed in with none). */
 		memberships,
 		/** The active organization id, validated against memberships. */
-		activeOrgId
+		activeOrgId,
+		platformAdmin: await canAccessPlatformAdministration(locals),
+		executiveAccessManager: await canManageExecutiveAccess(locals)
 	};
 };
