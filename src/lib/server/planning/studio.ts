@@ -2,8 +2,27 @@ import { persistent, loadPersistent, savePersistent } from './repository.ts';
 import { error, isHttpError } from '@sveltejs/kit';
 import { hasStudioRole, getExecutiveAccessMode } from '../executive-access.ts';
 
-export async function executive(locals: App.Locals, dev: boolean, env: NodeJS.ProcessEnv) {
-	if (!dev || env.FLIHUB_PLANNING_ENABLED !== 'true') error(404);
+export function isHostedPreview(platform: Readonly<App.Platform> | undefined) {
+	const deploy = platform?.context?.deploy;
+	return deploy?.context === 'deploy-preview' && deploy.published === false;
+}
+
+export async function executive(
+	locals: App.Locals,
+	dev: boolean,
+	env: NodeJS.ProcessEnv,
+	preview = false
+) {
+	if (
+		env.FLIHUB_PLANNING_ENABLED !== 'true' ||
+		(!dev &&
+			(!preview ||
+				env.FLIHUB_STUDIO_HOSTED_ENABLED !== 'true' ||
+				env.FLIHUB_EXECUTIVE_MODE !== 'roles' ||
+				env.FLIHUB_PLANNING_STORAGE !== 'pocketbase' ||
+				env.FLIHUB_PLANNING_JEV_MODE !== 'offline'))
+	)
+		error(404);
 	const mode = getExecutiveAccessMode(env);
 	if (mode === 'roles') {
 		if (!(await hasStudioRole(locals))) error(403);
@@ -21,9 +40,14 @@ export async function executive(locals: App.Locals, dev: boolean, env: NodeJS.Pr
 	return String(user.name || 'Executive').slice(0, 60) + ' · ' + user.id;
 }
 
-export async function canAccessStudio(locals: App.Locals, dev: boolean, env: NodeJS.ProcessEnv) {
+export async function canAccessStudio(
+	locals: App.Locals,
+	dev: boolean,
+	env: NodeJS.ProcessEnv,
+	preview = false
+) {
 	try {
-		await executive(locals, dev, env);
+		await executive(locals, dev, env, preview);
 		return true;
 	} catch (cause) {
 		if (isHttpError(cause)) return false;
@@ -249,8 +273,13 @@ function operation(input: unknown, plans: Plan[], offline = false) {
 	return { data, plan, editing, fields };
 }
 export const studio = createStudio();
-export async function workspace(locals: App.Locals, dev: boolean, env: NodeJS.ProcessEnv) {
-	const actor = await executive(locals, dev, env);
+export async function workspace(
+	locals: App.Locals,
+	dev: boolean,
+	env: NodeJS.ProcessEnv,
+	preview = false
+) {
+	const actor = await executive(locals, dev, env, preview);
 	const stored = persistent(env);
 	const plans = stored
 		? await loadPersistent(locals, createStudio().snapshot())
@@ -268,9 +297,10 @@ export async function mutate(
 	dev: boolean,
 	env: NodeJS.ProcessEnv,
 	request: Request,
-	url: URL
+	url: URL,
+	preview = false
 ) {
-	const actor = await executive(locals, dev, env);
+	const actor = await executive(locals, dev, env, preview);
 	if (
 		request.headers.get('origin') !== url.origin ||
 		request.headers.get('content-type') !== 'application/json'

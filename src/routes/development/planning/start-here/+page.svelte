@@ -11,7 +11,7 @@
 <div class="mx-auto max-w-4xl space-y-8 pb-10">
 	<header class="space-y-3">
 		{#if data.studioAvailable}<Button variant="outline" href={resolve('/development/planning')}
-				><ArrowLeft /> Executive Studio</Button
+				><ArrowLeft /> Open Executive Studio</Button
 			>{/if}
 		<h1 class="text-3xl font-semibold tracking-tight">Start here</h1>
 	</header>

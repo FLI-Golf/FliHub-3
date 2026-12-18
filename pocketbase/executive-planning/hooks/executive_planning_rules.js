@@ -1,9 +1,14 @@
 const fields = ['objective', 'business', 'technical', 'priority'];
 function authorize(e) {
+	const preview = $os.getenv('FLIHUB_PLANNING_HOSTED_PREVIEW') === 'true';
 	if (
 		$os.getenv('FLIHUB_PLANNING_STORAGE') !== 'pocketbase' ||
 		$os.getenv('FLIHUB_PLANNING_ENABLED') !== 'true' ||
-		$os.getenv('FLIHUB_PLANNING_DEVELOPMENT') !== 'true'
+		(preview
+			? $os.getenv('FLIHUB_EXECUTIVE_MODE') !== 'roles' ||
+				$os.getenv('FLIHUB_PLANNING_JEV_MODE') !== 'offline' ||
+				$os.getenv('FLIHUB_PLANNING_DEVELOPMENT') === 'true'
+			: $os.getenv('FLIHUB_PLANNING_DEVELOPMENT') !== 'true')
 	)
 		throw new NotFoundError();
 

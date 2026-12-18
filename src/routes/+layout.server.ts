@@ -1,5 +1,5 @@
 import { dev } from '$app/env';
-import { canAccessStudio } from '$lib/server/planning/studio';
+import { canAccessStudio, isHostedPreview } from '$lib/server/planning/studio';
 import { canAccessPlatformAdministration } from '$lib/server/platform-admin';
 import { guideConfigured } from '$lib/server/planning/guide';
 import { hasStudioRole, canManageExecutiveAccess } from '$lib/server/executive-access';
@@ -7,7 +7,7 @@ import type { LayoutServerLoad } from './$types';
 import { getPocketBaseUrl } from '$lib/server/pocketbase';
 import { listMyMemberships, resolveActiveOrgId, toUserDTO } from '$lib/server/auth';
 
-export const load: LayoutServerLoad = async ({ locals, cookies, route }) => {
+export const load: LayoutServerLoad = async ({ locals, cookies, route, platform }) => {
 	const landing =
 		route.id === '/' ||
 		route.id === '/corporate' ||
@@ -26,7 +26,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, route }) => {
 
 	return {
 		showGuide: !dev && guideConfigured(dev, process.env) && (await hasStudioRole(locals)),
-		showExecutiveStudio: await canAccessStudio(locals, dev, process.env),
+		showExecutiveStudio: await canAccessStudio(locals, dev, process.env, isHostedPreview(platform)),
 		pocketbase: {
 			/** Whether a PocketBase instance URL is configured on the server. */
 			configured: url !== null,

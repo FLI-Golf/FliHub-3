@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { authorizeGuide, guideConfigured, guideFile } from '../src/lib/server/planning/guide.ts';
 
 const enabled = {
@@ -58,8 +59,30 @@ test('guide rejects unknown and substituted files and does not follow storage re
 		assert.deepEqual(init.headers, { Authorization: 'Bearer synthetic' });
 		return new Response('unapproved');
 	});
+
 	await assert.rejects(guideFile('../tour.mp4', false, enabled), { status: 404 });
 	assert.equal(request.mock.callCount(), 0);
 	await assert.rejects(guideFile('tour.mp4', false, enabled), { status: 503 });
 	assert.equal(request.mock.callCount(), 1);
+});
+
+test('guide and Studio links use authorized server-derived availability', () => {
+	const studio = readFileSync(
+		new URL('../src/routes/development/planning/+page.server.ts', import.meta.url),
+		'utf8'
+	);
+	const guide = readFileSync(
+		new URL('../src/routes/development/planning/start-here/+page.server.ts', import.meta.url),
+		'utf8'
+	);
+	const page = readFileSync(
+		new URL('../src/routes/development/planning/start-here/+page.svelte', import.meta.url),
+		'utf8'
+	);
+	assert.match(studio, /hasGuide: guideConfigured\(dev, process\.env\)/);
+	assert.match(
+		guide,
+		/studioAvailable: await canAccessStudio\(locals, dev, process\.env, isHostedPreview\(platform\)\)/
+	);
+	assert.match(page, /data\.studioAvailable[\s\S]*Open Executive Studio/);
 });

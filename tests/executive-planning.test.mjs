@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import {
 	executive,
+	canAccessStudio,
 	studio,
 	mutate,
 	createStudio,
@@ -111,4 +114,107 @@ test('memory remains the default, with no database calls or fallback on storage 
 	await assert.rejects(post(comment(demo.plans[0]), user, url.origin, persistent), { status: 503 });
 	assert.equal(calls, 2);
 	assert.deepEqual(studio.snapshot(), demo.plans);
+});
+
+test('hosted page, navigation and mutation share the fail-closed preview policy', async () => {
+	const settings = {
+		FLIHUB_PLANNING_ENABLED: 'true',
+		FLIHUB_STUDIO_HOSTED_ENABLED: 'true',
+		FLIHUB_EXECUTIVE_MODE: 'roles',
+		FLIHUB_PLANNING_STORAGE: 'pocketbase',
+		FLIHUB_PLANNING_JEV_MODE: 'offline'
+	};
+	const roleSession = (roles) => ({
+		...session('one'),
+		pb: {
+			filter: (_, args) => args.role,
+			collection: () => ({
+				getList: async (_, __, { filter }) => ({ items: roles.includes(filter) ? [{}] : [] })
+			}),
+			send: async () => {
+				throw new Error('fixture storage unavailable');
+			}
+		}
+	});
+
+	const request = () =>
+		new Request(url, {
+			method: 'POST',
+			headers: { origin: url.origin, 'content-type': 'application/json' },
+			body: JSON.stringify(comment(studio.snapshot()[0]))
+		});
+	const user = roleSession(['Executive Leadership']);
+	for (const override of [
+		{ FLIHUB_STUDIO_HOSTED_ENABLED: undefined },
+		{ FLIHUB_PLANNING_ENABLED: undefined },
+		{ FLIHUB_EXECUTIVE_MODE: 'allowlist', FLIHUB_PLANNING_IDS: 'one' },
+		{ FLIHUB_PLANNING_STORAGE: undefined },
+		{ FLIHUB_PLANNING_STORAGE: 'memory' },
+		{ FLIHUB_PLANNING_JEV_MODE: undefined },
+		{ FLIHUB_PLANNING_JEV_MODE: 'live' }
+	]) {
+		const config = { ...settings, ...override };
+		assert.equal(await canAccessStudio(user, false, config, true), false);
+		await assert.rejects(workspace(user, false, config, true), { status: 404 });
+		await assert.rejects(mutate(user, false, config, request(), url, true), { status: 404 });
+	}
+	await assert.rejects(workspace(user, false, settings), { status: 404 });
+	assert.equal(await canAccessStudio(user, false, settings), false);
+	await assert.rejects(mutate(user, false, settings, request(), url), { status: 404 });
+	for (const denied of [
+		{},
+		roleSession(['executive_access_manager']),
+		{ ...user, sessionVerified: false },
+		{ ...user, user: { ...user.user, verified: false } }
+	]) {
+		assert.equal(await canAccessStudio(denied, false, settings, true), false);
+		await assert.rejects(workspace(denied, false, settings, true), { status: 403 });
+		await assert.rejects(mutate(denied, false, settings, request(), url, true), { status: 403 });
+	}
+	for (const role of ['Executive Leadership', 'Technology Leadership']) {
+		const allowed = roleSession([role]);
+		assert.equal(await executive(allowed, false, settings, true), 'Planner · one');
+		assert.equal(await canAccessStudio(allowed, false, settings, true), true);
+		await assert.rejects(workspace(allowed, false, settings, true), { status: 503 });
+		await assert.rejects(mutate(allowed, false, settings, request(), url, true), { status: 503 });
+	}
+});
+
+test('staged PocketBase preview hook requires explicit isolated role-only offline configuration', () => {
+	const source = readFileSync(
+		new URL('../pocketbase/executive-planning/hooks/executive_planning_rules.js', import.meta.url),
+		'utf8'
+	);
+	class NotFoundError extends Error {}
+	class ForbiddenError extends Error {}
+	const config = {
+		FLIHUB_PLANNING_HOSTED_PREVIEW: 'true',
+		FLIHUB_PLANNING_ENABLED: 'true',
+		FLIHUB_PLANNING_STORAGE: 'pocketbase',
+		FLIHUB_EXECUTIVE_MODE: 'roles',
+		FLIHUB_PLANNING_JEV_MODE: 'offline'
+	};
+	const authorize = (settings, verified, grants) => {
+		const check = runInNewContext(source + '\nauthorize;', {
+			$os: { getenv: (key) => settings[key] },
+			NotFoundError,
+			ForbiddenError,
+			module: { exports: {} }
+		});
+		return check({
+			auth: { id: 'fixture', getBool: () => verified },
+			app: { findRecordsByFilter: () => grants }
+		});
+	};
+	assert.equal(authorize(config, true, [{}]), 'blue');
+	for (const override of [
+		{ FLIHUB_PLANNING_HOSTED_PREVIEW: undefined },
+		{ FLIHUB_PLANNING_DEVELOPMENT: 'true' },
+		{ FLIHUB_EXECUTIVE_MODE: 'allowlist' },
+		{ FLIHUB_PLANNING_JEV_MODE: undefined },
+		{ FLIHUB_PLANNING_STORAGE: 'memory' }
+	])
+		assert.throws(() => authorize({ ...config, ...override }, true, [{}]), NotFoundError);
+	assert.throws(() => authorize(config, false, [{}]), ForbiddenError);
+	assert.throws(() => authorize(config, true, []), ForbiddenError);
 });
