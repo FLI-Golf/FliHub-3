@@ -626,8 +626,43 @@ with sqlite3.connect(path) as db:
 	assert.ok(history.every((row) => row.id && row.created && row.actor && row.target && row.role));
 	assert.ok(history.some((row) => row.outcome === 'account_missing'));
 	await stop(server);
+	delete env.FLIHUB_PLANNING_DEVELOPMENT;
+	env.FLIHUB_PLANNING_HOSTED_PREVIEW = 'true';
+	env.FLIHUB_STUDIO_HOSTED_ENABLED = 'true';
+	server = await serve(env);
+	const hosted = await workspace(locals(second), false, env, true);
+	assert.equal(hosted.persistent, true);
+	assert.equal(hosted.jevOffline, true);
+	await assert.rejects(workspace(locals(manager), false, env, true), { status: 403 });
+	await assert.rejects(send(manager), { status: 403 });
+	const previewUrl = new URL('https://preview.example.test/development/planning');
+	const previewBody = {
+		kind: 'comment',
+		id: hosted.plans[0].id,
+		version: hosted.plans[0].version,
+		comment: 'Synthetic preview persistence'
+	};
+	const savedPreview = await mutate(
+		locals(second),
+		false,
+		env,
+		new Request(previewUrl, {
+			method: 'POST',
+			headers: { origin: previewUrl.origin, 'content-type': 'application/json' },
+			body: JSON.stringify(previewBody)
+		}),
+		previewUrl,
+		true
+	);
+	await stop(server);
+	server = await serve(env);
+	assert.deepEqual((await workspace(locals(second), false, env, true)).plans[0], savedPreview);
+	await stop(server);
+	server = await serve({ ...env, FLIHUB_PLANNING_JEV_MODE: '' });
+	await assert.rejects(send(second), { status: 404 });
+	await stop(server);
 	t.diagnostic(
-		'Dual roles, manager isolation, last-role revocation, audit and saved history verified.'
+		'Dual roles, manager isolation, hosted preview persistence, offline gate, audit and saved history verified.'
 	);
 
 	// Simulate the older schema under the already recorded migration filename.

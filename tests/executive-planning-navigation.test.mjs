@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { canAccessStudio } from '../src/lib/server/planning/studio.ts';
+import { canAccessStudio, isHostedPreview } from '../src/lib/server/planning/studio.ts';
 
 const env = { FLIHUB_PLANNING_ENABLED: 'true', FLIHUB_PLANNING_IDS: 'first, second' };
 const session = (id) => ({ sessionVerified: true, user: { id, verified: true } });
@@ -37,5 +37,27 @@ test('desktop and mobile gate the active Studio link immediately before Activiti
 			nav,
 			/\{#if data\.showExecutiveStudio\}\s*<Button\s+[^]*?aria-current=\{studioActive \? 'page' : undefined\}[^]*?resolve\('\/development\/planning'\)[^]*?Executive Studio<\/Button\s*>\s*\{\/if\}\s*<Button[^]*?>Activities</
 		);
+		for (const active of ['guideActive', 'invitationsActive']) {
+			assert.match(nav, new RegExp(`variant=\\{${active} \\? 'secondary' : 'ghost'\\}`));
+			assert.match(nav, new RegExp(`aria-current=\\{${active} \\? 'page' : undefined\\}`));
+		}
+		assert.doesNotMatch(nav, /underline/);
 	}
+});
+
+test('only an unpublished Netlify deploy preview is accepted as hosted context', () => {
+	for (const platform of [
+		undefined,
+		{},
+		{ context: {} },
+		{ context: { deploy: { context: 'production', published: false } } },
+		{ context: { deploy: { context: 'branch-deploy', published: false } } },
+		{ context: { deploy: { context: 'deploy-preview' } } },
+		{ context: { deploy: { context: 'deploy-preview', published: true } } }
+	])
+		assert.equal(isHostedPreview(platform), false);
+	assert.equal(
+		isHostedPreview({ context: { deploy: { context: 'deploy-preview', published: false } } }),
+		true
+	);
 });

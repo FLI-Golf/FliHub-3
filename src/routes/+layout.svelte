@@ -12,6 +12,8 @@
 	let { children, data }: LayoutProps = $props();
 
 	const studioActive = $derived(page.route.id === '/development/planning');
+	const guideActive = $derived(page.route.id === '/development/planning/start-here');
+	const invitationsActive = $derived(page.route.id === '/(app)/invitations');
 	const publicLanding = $derived(
 		(page.route.id === '/' && !data.user) ||
 			page.route.id === '/corporate' ||
@@ -66,8 +68,10 @@
 							>
 						{/if}
 						{#if data.showGuide}
-							<Button variant="ghost" href={resolve('/development/planning/start-here')}
-								>Studio · Start here</Button
+							<Button
+								variant={guideActive ? 'secondary' : 'ghost'}
+								aria-current={guideActive ? 'page' : undefined}
+								href={resolve('/development/planning/start-here')}>Studio · Start here</Button
 							>
 						{/if}
 						{#if data.showExecutiveStudio}
@@ -81,9 +85,10 @@
 							>Activities</Button
 						>
 						<Button variant="ghost" href={resolve('/(app)/organizations')}>Organizations</Button>
-						<a
-							class="inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium underline underline-offset-4"
-							href={resolve('/(app)/invitations')}>Invitations</a
+						<Button
+							variant={invitationsActive ? 'secondary' : 'ghost'}
+							aria-current={invitationsActive ? 'page' : undefined}
+							href={resolve('/(app)/invitations')}>Invitations</Button
 						>
 						{#if activeMembership}
 							<Badge variant="outline" class="gap-1">
@@ -112,8 +117,11 @@
 						>
 					{/if}
 					{#if data.showGuide}
-						<Button variant="ghost" href={resolve('/development/planning/start-here')}
-							>Studio · Start here</Button
+						<Button
+							size="sm"
+							variant={guideActive ? 'secondary' : 'ghost'}
+							aria-current={guideActive ? 'page' : undefined}
+							href={resolve('/development/planning/start-here')}>Studio · Start here</Button
 						>
 					{/if}
 					{#if data.showExecutiveStudio}
@@ -130,9 +138,11 @@
 					<Button variant="ghost" size="sm" href={resolve('/(app)/organizations')}
 						>Organizations</Button
 					>
-					<a
-						class="inline-flex min-h-9 shrink-0 items-center rounded-md px-3 text-sm font-medium underline underline-offset-4"
-						href={resolve('/(app)/invitations')}>Invitations</a
+					<Button
+						size="sm"
+						variant={invitationsActive ? 'secondary' : 'ghost'}
+						aria-current={invitationsActive ? 'page' : undefined}
+						href={resolve('/(app)/invitations')}>Invitations</Button
 					>
 					{#if activeMembership}
 						<Badge variant="outline" class="gap-1 text-xs">

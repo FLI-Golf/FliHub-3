@@ -27,7 +27,14 @@ declare global {
 		}
 		// interface PageData {}
 		// interface PageState {}
-		// interface Platform {}
+		interface Platform {
+			context?: {
+				deploy?: {
+					context?: string;
+					published?: boolean;
+				};
+			};
+		}
 	}
 }
 
