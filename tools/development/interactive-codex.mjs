@@ -64,15 +64,23 @@ function matchingReport(draft) {
 	}
 }
 
-export function printManualHandoff(draft, print, recovery = '') {
+export function printManualHandoff(draft, print, path, recovery = '') {
 	rejectSensitiveText(draft.text);
 	print(
-		'Manual handoff — copy the block below to the agent you choose after confirming authorization.\n\n' +
-			`Approved assignment SHA-256: ${hash(draft.text)}\n` +
+		'Manual handoff — assignment displayed; clipboard not copied.\n\n' +
 			'--- Begin exact approved assignment ---\n' +
 			draft.text +
 			'--- End exact approved assignment ---\n' +
-			recovery
+			recovery +
+			'\nManual handoff summary:\n' +
+			`Assignment file: ${path}\n` +
+			`Approved worktree: ${JSON.stringify(draft.context.root)}\n` +
+			`Branch: ${draft.context.branch}\n` +
+			`Commit: ${draft.context.commit}\n` +
+			`Assignment SHA-256: ${hash(draft.text)}\n` +
+			`Expected completion report: /tmp/flihub-development-assignment-${draft.id}-report.txt\n` +
+			`Open assignment in VS Code: code -- '${path}'\n` +
+			'After confirming authorization, instruct the chosen agent to read the exported assignment and verify its assigned worktree, branch and commit before acting. Stop on discrepancies.'
 	);
 }
 
@@ -127,6 +135,7 @@ export async function offerInteractiveHandoff({
 	signal,
 	observeContext,
 	withTerminal,
+	prepareManualHandoff,
 	launch = launchInteractiveCodex
 }) {
 	const previous = matchingReport(draft);
@@ -174,25 +183,31 @@ export async function offerInteractiveHandoff({
 		print('The same report bytes were present before launch.');
 	if (signal.aborted) return;
 
-	const action = (
-		await question(
-			`Enter 2 to prepare a manual recovery handoff for an incomplete run${report.reviewable ? ', review to inspect and optionally import the report' : ''}, or Enter to return: `
-		)
-	).trim();
-	if (signal.aborted) return;
-	if (action === '2') {
-		printManualHandoff(
-			draft,
-			print,
-			recoverySummary(draft, exit, report, previous, observeContext)
-		);
-	} else if (action === 'review' && report.reviewable) {
-		await runCompletionReportImport({
-			question,
-			print,
-			signal,
-			assignmentId: draft.id,
-			expectedAssignmentSha256: hash(approved)
-		});
+	while (!signal.aborted) {
+		const action = (
+			await question(
+				`Enter 2 to prepare a manual recovery handoff for an incomplete run${report.reviewable ? ', review to inspect and optionally import the report' : ''}, or Enter to return: `
+			)
+		).trim();
+		if (signal.aborted) return;
+		if (action === '2') {
+			try {
+				prepareManualHandoff(recoverySummary(draft, exit, report, previous, observeContext));
+			} catch (error) {
+				print(
+					`Operation failed: ${error.message} The approved assignment remains available for retry.`
+				);
+				continue;
+			}
+		} else if (action === 'review' && report.reviewable) {
+			await runCompletionReportImport({
+				question,
+				print,
+				signal,
+				assignmentId: draft.id,
+				expectedAssignmentSha256: hash(approved)
+			});
+		}
+		return;
 	}
 }

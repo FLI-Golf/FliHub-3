@@ -52,16 +52,24 @@ then choose one of the following.
 - Enter `revise` to edit the inputs. Enter at a field keeps its existing
   value. Git declarations can be explicitly changed with `yes` or `no`.
   Review the revised draft and approve it again before export.
-- Enter `copy` to display the assignment for manual copy.
-- To export, enter the displayed `approve <SHA-256>` command for the
-  exact draft, then enter `export`. After checking the repository again,
-  the builder writes a private `/tmp/flihub-development-assignment-<id>.txt`
-  and displays its path and the `code` command. The filename is derived
-  from the assignment. An existing file or symlink blocks export.
+- Enter `copy` to display the assignment; this does not copy the clipboard.
+- Enter the displayed `approve <SHA-256>` command for the exact draft.
+  Choose **2** for a manual handoff, which exports the exact approved text,
+  or enter `export` to export without a handoff. The builder checks the
+  repository again and writes the private
+  `/tmp/flihub-development-assignment-<id>.txt`. An identical, safe private
+  file is verified and reused; a different or unsafe artifact blocks export.
+  Failures leave the approved text available for retry.
+- After approval, `copy` displays the text and `clipboard` explicitly attempts
+  clipboard copying using `wl-copy` or `xclip`. If unavailable, use the
+  exported file and the displayed `code` command. The handoff summary gives
+  the file, fingerprint, expected report and approved worktree, branch and
+  commit; instruct the agent to read the file and verify that checkpoint.
 - Press Enter at either review prompt to cancel.
 
-Use the reviewed text in a separately authorized manual Codex session.
-The builder never launches a worker or contacts a provider.
+Use the reviewed text in a separately authorized manual session. Option **1**
+separately confirms export before launching an interactive Codex session with
+native approvals; manual handoff does not launch a worker or contact a provider.
 
 The builder recognizes the configured FliHub GitHub origin and reports
 local tracking comparisons. Live remote state is unverified. Governing

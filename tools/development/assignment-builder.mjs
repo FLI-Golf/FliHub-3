@@ -5,6 +5,7 @@ import { publishPrivateArtifact, requireSafeTmp } from './private-artifacts.mjs'
 import { dirname, join } from 'node:path';
 import { formatResearch, researchRepository } from './assignment-research.mjs';
 import { offerInteractiveHandoff, printManualHandoff } from './interactive-codex.mjs';
+import { readArtifact, rejectSensitiveText } from './completion-report.mjs';
 
 const repositoryId = 'FLI-Golf/FliHub-3';
 const roadmaps = [
@@ -174,6 +175,7 @@ export function discoverAssignmentContext(directory, paths = []) {
 }
 
 const maxFieldBytes = 1200;
+const maxScopePaths = 8;
 
 function line(value, name, max = maxFieldBytes) {
 	if (
@@ -188,8 +190,11 @@ function line(value, name, max = maxFieldBytes) {
 }
 
 export function normalizePaths(paths) {
-	if (!Array.isArray(paths) || paths.length > 8)
-		throw new Error('Specify up to eight scope paths.');
+	if (!Array.isArray(paths)) throw new Error('Specify up to eight scope paths.');
+	if (paths.length > maxScopePaths)
+		throw new Error(
+			`Entered ${paths.length} scope paths; the maximum is ${maxScopePaths}. Remove paths and try again.`
+		);
 	return [
 		...new Set(
 			paths.map((path) => {
@@ -428,20 +433,62 @@ ${marker}
 
 function exportAssignment(draft) {
 	requireSafeTmp();
+	rejectSensitiveText(draft.text);
 	const destination = `/tmp/flihub-development-assignment-${draft.id}.txt`;
+	let reused = false;
 	try {
 		publishPrivateArtifact(destination, draft.text);
 	} catch (error) {
-		if (error.code === 'EEXIST') {
-			throw new Error(`Export refused because the destination already exists: ${destination}`, {
-				cause: error
-			});
-		}
-		throw new Error('Could not safely export the assignment.', {
+		if (error.code !== 'EEXIST')
+			throw new Error(
+				`Could not safely export the assignment${error.code ? ` (${error.code})` : ''}.`,
+				{ cause: error }
+			);
+		reused = true;
+	}
+	let bytes;
+	try {
+		bytes = readArtifact(destination, undefined, { requirePrivate: true });
+	} catch (error) {
+		throw new Error(`Export refused: destination already exists or is unsafe: ${destination}`, {
 			cause: error
 		});
 	}
-	return destination;
+	if (!bytes.equals(Buffer.from(draft.text)))
+		throw new Error(
+			`Export refused: destination already exists with different contents: ${destination}`
+		);
+	return { path: destination, reused };
+}
+
+function copyToClipboard(text) {
+	const env = Object.fromEntries(
+		[
+			'PATH',
+			'DISPLAY',
+			'WAYLAND_DISPLAY',
+			'XDG_RUNTIME_DIR',
+			'XAUTHORITY',
+			'HOME',
+			'LANG',
+			'LC_ALL'
+		]
+			.filter((key) => process.env[key] !== undefined)
+			.map((key) => [key, process.env[key]])
+	);
+	for (const [command, args] of [
+		['wl-copy', []],
+		['xclip', ['-selection', 'clipboard']]
+	]) {
+		const result = spawnSync(command, args, {
+			input: text,
+			env,
+			stdio: ['pipe', 'ignore', 'ignore'],
+			timeout: 3000
+		});
+		if (result.status === 0 && !result.error && !result.signal) return true;
+	}
+	return false;
 }
 
 async function assignmentInputs(question, print, kind, previous, context, signal, proposedDraft) {
@@ -508,26 +555,39 @@ async function assignmentInputs(question, print, kind, previous, context, signal
 	}
 	const proposedPaths = research?.paths ?? [];
 	let paths = proposedDraft && !readOnly ? proposedPaths : [];
-	if (!readOnly && !paths.length) {
+	if (!readOnly) {
 		const pathPrompt = proposedPaths.length
-			? 'Scope paths (comma-separated, or enter "proposed" to accept the proposed paths)'
-			: 'Scope paths (comma-separated)';
-		let pathInput = await field(
-			pathPrompt,
-			previous?.paths?.length ? previous.paths.join(',') : undefined
-		);
-		while (!signal.aborted && ['proposed', 'use proposed'].includes(pathInput.trim())) {
-			if (proposedPaths.length) {
-				paths = proposedPaths;
-				break;
+			? `Scope paths (maximum ${maxScopePaths}, comma-separated, or enter "proposed" to accept the proposed paths)`
+			: `Scope paths (maximum ${maxScopePaths}, comma-separated)`;
+		let pathInput = paths.length
+			? undefined
+			: await field(pathPrompt, previous?.paths?.length ? previous.paths.join(',') : undefined);
+		while (!signal.aborted) {
+			if (pathInput !== undefined) {
+				if (['proposed', 'use proposed'].includes(pathInput.trim())) {
+					if (!proposedPaths.length) {
+						pathInput = await question(
+							'No proposed paths are available. Enter explicit scope paths (comma-separated), or Enter to cancel: '
+						);
+						if (!pathInput.trim()) return;
+						continue;
+					}
+					paths = proposedPaths;
+				} else {
+					paths = pathInput.split(',');
+				}
 			}
-			pathInput = await question(
-				'No proposed paths are available. Enter explicit scope paths (comma-separated), or Enter to cancel: '
-			);
+			try {
+				paths = normalizePaths(paths);
+				break;
+			} catch (error) {
+				if (!(error instanceof Error)) throw error;
+				print(error.message);
+			}
+			pathInput = await question(`${pathPrompt}. Correct the scope, or Enter to cancel: `);
 			if (!pathInput.trim()) return;
 		}
 		if (signal.aborted) return;
-		if (!paths.length) paths = pathInput.split(',');
 	}
 	let verification = previous?.verification;
 	if (noTests && verification !== undefined && !isStaticVerification(verification)) {
@@ -588,7 +648,8 @@ export async function runAssignmentBuilder({
 	withTerminal,
 	launch,
 	initialObjective,
-	proposedDraft = false
+	proposedDraft = false,
+	clipboard = copyToClipboard
 }) {
 	let previous = initialObjective;
 	prepare: while (!signal.aborted) {
@@ -636,58 +697,94 @@ export async function runAssignmentBuilder({
 					)
 				).trim();
 				if (signal.aborted) return;
-				if (action === 'copy' && checkpointChanged()) continue prepare;
+				if (action === 'copy') {
+					if (checkpointChanged()) continue prepare;
+					print('Assignment display requested; clipboard not copied and no file exported.');
+				}
 			} while (action === 'copy');
 			const approved = action === approval;
 			if (approved) {
-				print(
-					'Codex usage status: Unknown\n' +
-						'1  Launch Codex with the approved assignment\n' +
-						'2  Prepare a manual handoff\n' +
-						'Enter  Cancel'
-				);
-				action = (
-					await question('Exact text approved. Choose 1 or 2, or enter export, copy, or revise: ')
-				).trim();
-				if (action === '1') {
-					if (!withTerminal) {
-						print('Interactive terminal unavailable. Prepare a manual handoff with option 2.');
+				const prepareManualHandoff = (recovery = '') => {
+					const { path, reused } = exportAssignment(draft);
+					print(`${reused ? 'Reused verified' : 'Exported'} assignment: ${path}`);
+					printManualHandoff(draft, print, path, recovery);
+				};
+				while (!signal.aborted) {
+					print(
+						'Codex usage status: Unknown\n' +
+							'1  Launch Codex with the approved assignment\n' +
+							'2  Prepare a manual handoff (exports assignment)\n' +
+							'Enter  Cancel'
+					);
+					action = (
+						await question(
+							'Exact text approved. Choose 1 or 2, or enter export, copy (display), clipboard, or revise: '
+						)
+					).trim();
+					if (signal.aborted || !action) return;
+					if (action === 'revise') continue prepare;
+					if (!['1', '2', 'export', 'copy', 'clipboard'].includes(action)) {
+						print('Assignment action refused. Choose a listed action.');
 						return;
 					}
-					const confirmation = await question(
-						'Enter export to save the exact approved assignment and launch Codex, or Enter to cancel: '
-					);
-					if (confirmation.trim() !== 'export') return;
+					if (action === '1') {
+						if (!withTerminal) {
+							print('Interactive terminal unavailable. Prepare a manual handoff with option 2.');
+							continue;
+						}
+						const confirmation = await question(
+							'Enter export to save the exact approved assignment and launch Codex, or Enter to cancel: '
+						);
+						if (confirmation.trim() !== 'export' || signal.aborted) return;
+					}
+					if (checkpointChanged()) continue prepare;
+					try {
+						if (action === 'copy') {
+							print(draft.text);
+							print(
+								'Assignment displayed; clipboard not copied and no file exported by this action.'
+							);
+						} else if (action === 'clipboard') {
+							rejectSensitiveText(draft.text);
+							print(
+								clipboard(draft.text)
+									? 'Assignment copied to clipboard.'
+									: 'Clipboard copy failed or is unavailable. Use export or manual handoff for a file-based fallback.'
+							);
+						} else if (action === '2') {
+							prepareManualHandoff();
+						} else {
+							const { path, reused } = exportAssignment(draft);
+							print(
+								`${reused ? 'Reused verified' : 'Exported'} assignment: ${path}\nOpen in VS Code: code -- '${path}'`
+							);
+							if (action === '1') {
+								const observeContext = () => discoverAssignmentContext(repository, draft.paths);
+								await offerInteractiveHandoff({
+									draft,
+									path,
+									question,
+									print,
+									signal,
+									withTerminal,
+									launch,
+									observeContext,
+									prepareManualHandoff
+								});
+							}
+						}
+					} catch (error) {
+						if (signal.aborted) return;
+						print(
+							`Operation failed: ${error.message} The approved assignment remains available for retry.`
+						);
+					}
 				}
+				return;
 			}
 			if (signal.aborted || !action) return;
 			if (action === 'revise') continue;
-			if (action !== 'copy' && !(approved && ['1', '2', 'export'].includes(action))) {
-				print('Assignment action refused. Export requires approval of the current exact text.');
-				return;
-			}
-			if (checkpointChanged()) continue;
-			if (action === 'copy') {
-				print(draft.text);
-			} else if (action === '2') {
-				printManualHandoff(draft, print);
-			} else {
-				const path = exportAssignment(draft);
-				print(`Exported assignment: ${path}\nOpen in VS Code: code ${path}`);
-				if (action === '1') {
-					const observeContext = () => discoverAssignmentContext(repository, draft.paths);
-					await offerInteractiveHandoff({
-						draft,
-						path,
-						question,
-						print,
-						signal,
-						withTerminal,
-						launch,
-						observeContext
-					});
-				}
-			}
+			print('Assignment action refused. Export requires approval of the current exact text.');
 			return;
 		} catch (error) {
 			if (signal.aborted) return;
