@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import {
 	existsSync,
+	chmodSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -23,6 +25,10 @@ import {
 	runAssignmentBuilder
 } from '../tools/development/assignment-builder.mjs';
 import { launchInteractiveCodex } from '../tools/development/interactive-codex.mjs';
+import {
+	prepareImport,
+	runCompletionReportImport
+} from '../tools/development/completion-report.mjs';
 import { runIssueRecommendation } from '../tools/development/issue-recommendation.mjs';
 
 function fixture(t) {
@@ -376,7 +382,7 @@ test('exports the exact approved bytes as a private file and prints the editor c
 	assert.equal(lstatSync(path).mode & 0o777, 0o600);
 	assert.ok(
 		output.includes(`Exported assignment: ${path}
-Open in VS Code: code ${path}`)
+Open in VS Code: code -- '${path}'`)
 	);
 	assert.equal(git('status', '--porcelain'), '');
 });
@@ -459,6 +465,213 @@ test('refuses to overwrite either an existing file or a symlink', async (t) => {
 	assert.ok(symlink.some((line) => line.includes('destination already exists')));
 	assert.ok(lstatSync(path).isSymbolicLink());
 	assert.equal(existsSync(target), false);
+});
+
+test('manual handoff exports exact bytes, summarizes the checkpoint and supports report import', async (t) => {
+	const { root } = fixture(t);
+	const draft = prepareAssignment(root, inputs);
+	const path = exportDestination(t, draft);
+	const report = `/tmp/flihub-development-assignment-${draft.id}-report.txt`;
+	assert.equal(existsSync(report), false);
+	t.after(() => rmSync(report, { force: true }));
+	const output = await reviewSession(root, [...replies, approvalFor(draft), '2', '']);
+	assert.deepEqual(readFileSync(path), Buffer.from(draft.text));
+	assert.equal(lstatSync(path).mode & 0o777, 0o600);
+	const handoff = output.find((line) => line.startsWith('Manual handoff'));
+	const summary = handoff.slice(handoff.indexOf('Manual handoff summary:'));
+	for (const expected of [
+		`Assignment file: ${path}`,
+		`Approved worktree: ${JSON.stringify(root)}`,
+		`Branch: ${draft.context.branch}`,
+		`Commit: ${draft.context.commit}`,
+		`Assignment SHA-256: ${approvalFor(draft).slice(8)}`,
+		`Expected completion report: ${report}`,
+		`code -- '${path}'`,
+		'read the exported assignment and verify its assigned worktree'
+	])
+		assert.ok(summary.includes(expected), expected);
+	assert.match(handoff, /clipboard not copied/u);
+	writeFileSync(
+		report,
+		`# FliHub completion report
+Report format version: 1
+Assignment ID: ${draft.id}
+Assignment format version: 1
+Starting checkpoint: ${draft.context.commit}
+Ending checkpoint: ${draft.context.commit}
+
+## Changed files
+None.
+## Completed work
+Synthetic fixture.
+## Verification
+Synthetic evidence.
+## Git status
+Clean.
+## Remaining work
+None.
+`,
+		{ flag: 'wx', mode: 0o600 }
+	);
+	const prepared = prepareImport(draft.id);
+	assert.equal(prepared.reference.sha256, approvalFor(draft).slice(8));
+	const record = `/tmp/flihub-completion-reports-${process.getuid()}/${draft.id}-${prepared.sha256}.json`;
+	assert.equal(existsSync(record), false);
+	t.after(() => rmSync(record, { force: true }));
+	const imported = [];
+	await runCompletionReportImport({
+		assignmentId: draft.id,
+		expectedAssignmentSha256: prepared.reference.sha256,
+		question: async () => 'import',
+		print: (line) => imported.push(line),
+		signal: new AbortController().signal
+	});
+	assert.ok(imported.some((line) => line.startsWith('Saved unverified report:')));
+	assert.equal(
+		JSON.parse(readFileSync(record, 'utf8')).assignment.sha256,
+		prepared.reference.sha256
+	);
+});
+
+test('reuses only identical safe private assignments and preserves rejected artifacts', async (t) => {
+	const { root } = fixture(t);
+	const draft = prepareAssignment(root, inputs);
+	const path = exportDestination(t, draft);
+	writeFileSync(path, draft.text, { flag: 'wx', mode: 0o600 });
+	const reused = await reviewSession(root, [...replies, approvalFor(draft), '2', '']);
+	assert.ok(reused.some((line) => line === `Reused verified assignment: ${path}`));
+	assert.deepEqual(readFileSync(path), Buffer.from(draft.text));
+	chmodSync(path, 0o644);
+	const unsafe = await reviewSession(root, [...replies, approvalFor(draft), '2', '']);
+	assert.ok(unsafe.some((line) => line.includes('unsafe')));
+	assert.equal(lstatSync(path).mode & 0o777, 0o644);
+	chmodSync(path, 0o600);
+	const alias = `${path}.fixture-link`;
+	linkSync(path, alias);
+	t.after(() => rmSync(alias, { force: true }));
+	const linked = await reviewSession(root, [...replies, approvalFor(draft), '2', '']);
+	assert.ok(linked.some((line) => line.includes('unsafe')));
+	assert.deepEqual(readFileSync(path), Buffer.from(draft.text));
+});
+
+test('failed export preserves approval and permits retrieval and retry after collision removal', async (t) => {
+	const { root } = fixture(t);
+	const draft = prepareAssignment(root, inputs);
+	const path = exportDestination(t, draft);
+	writeFileSync(path, 'different synthetic artifact', { flag: 'wx', mode: 0o600 });
+	let approvedPrompts = 0;
+	const output = await reviewSession(
+		root,
+		[...replies, approvalFor(draft), '2', 'copy', '2', ''],
+		(prompt) => {
+			if (prompt.startsWith('Exact text approved') && ++approvedPrompts === 3) {
+				assert.equal(readFileSync(path, 'utf8'), 'different synthetic artifact');
+				rmSync(path);
+			}
+		}
+	);
+	assert.ok(output.some((line) => /different contents.*available for retry/u.test(line)));
+	assert.ok(output.some((line) => /Assignment displayed; clipboard not copied/u.test(line)));
+	assert.ok(output.some((line) => line.startsWith('Manual handoff')));
+	assert.deepEqual(readFileSync(path), Buffer.from(draft.text));
+});
+
+test('clipboard reports actual command success and failure independently of display and export', async (t) => {
+	const { root } = fixture(t);
+	const draft = prepareAssignment(root, inputs);
+	const path = exportDestination(t, draft);
+	const realSpawn = childProcess.spawnSync;
+	const calls = [];
+	t.mock.method(childProcess, 'spawnSync', (program, args, options) => {
+		if (program === '/usr/bin/git') return realSpawn(program, args, options);
+		calls.push({ program, args, input: options.input, env: options.env });
+		return { status: calls.length === 4 ? 0 : 1, signal: null };
+	});
+	syncBuiltinESMExports();
+	try {
+		const output = await reviewSession(root, [
+			...replies,
+			approvalFor(draft),
+			'copy',
+			'clipboard',
+			'clipboard',
+			'export',
+			''
+		]);
+		assert.ok(output.some((line) => line.includes('Assignment displayed; clipboard not copied')));
+		assert.ok(output.some((line) => line.includes('Clipboard copy failed or is unavailable')));
+		assert.equal(output.filter((line) => line === 'Assignment copied to clipboard.').length, 1);
+		assert.deepEqual(
+			calls.map((call) => call.program),
+			['wl-copy', 'xclip', 'wl-copy', 'xclip']
+		);
+		assert.ok(calls.every((call) => call.input === draft.text));
+		assert.ok(calls.every((call) => !Object.hasOwn(call.env, 'TYPESAFE_API_KEY')));
+		assert.deepEqual(readFileSync(path), Buffer.from(draft.text));
+	} finally {
+		t.mock.restoreAll();
+		syncBuiltinESMExports();
+	}
+});
+
+test('sensitive assignment text is refused for export and clipboard without losing the draft', async (t) => {
+	const { root } = fixture(t);
+	const sensitive = { ...inputs, objective: `Synthetic token sk-${'a'.repeat(24)}` };
+	const draft = prepareAssignment(root, sensitive);
+	const path = exportDestination(t, draft);
+	const output = [];
+	const answers = [
+		...replies.slice(0, 1),
+		sensitive.objective,
+		...replies.slice(2),
+		approvalFor(draft),
+		'clipboard',
+		'2',
+		''
+	];
+	await runAssignmentBuilder({
+		repository: root,
+		signal: new AbortController().signal,
+		question: async () => answers.shift() ?? '',
+		print: (line) => output.push(line),
+		clipboard: () => assert.fail('Sensitive text must not reach the clipboard')
+	});
+	assert.equal(output.filter((line) => line.includes('credential signature')).length, 2);
+	assert.ok(output.every((line) => !line.startsWith('Manual handoff')));
+	assert.equal(existsSync(path), false);
+});
+
+test('interrupted handoff retries export without losing recovery context', async (t) => {
+	const { root } = fixture(t);
+	const draft = prepareAssignment(root, inputs);
+	const path = exportDestination(t, draft);
+	const answers = [...replies, approvalFor(draft), '1', 'export', '2', '2', ''];
+	let recoveryPrompts = 0;
+	const output = [];
+	await runAssignmentBuilder({
+		repository: root,
+		signal: new AbortController().signal,
+		question: async (prompt) => {
+			if (prompt.startsWith('Enter 2 to prepare') && ++recoveryPrompts === 2) {
+				assert.equal(readFileSync(path, 'utf8'), 'conflicting fixture');
+				rmSync(path);
+			}
+			return answers.shift() ?? '';
+		},
+		print: (line) => output.push(line),
+		withTerminal: (run) => run(),
+		launch: () => {
+			writeFileSync(path, 'conflicting fixture');
+			writeFileSync(join(root, 'changed-after-launch'), 'changed');
+			return { started: true, code: null, signal: 'SIGINT' };
+		}
+	});
+	assert.deepEqual(answers, []);
+	assert.ok(output.some((line) => /different contents.*available for retry/u.test(line)));
+	const handoff = output.find((line) => line.startsWith('Manual handoff'));
+	assert.match(handoff, /Recovery — incomplete/u);
+	assert.match(handoff, /signal SIGINT/u);
+	assert.deepEqual(readFileSync(path), Buffer.from(draft.text));
 });
 
 test('research searches committed source, follows imports and keeps proposed paths advisory', async (t) => {
@@ -562,6 +775,97 @@ const fantasyPreview = fantasyEligibility();
 		'export'
 	]);
 	assert.equal(readFileSync(adoptedPath, 'utf8'), adopted.text);
+
+	const prompts = [];
+	const corrected = await reviewSession(
+		root,
+		[
+			'1',
+			objective,
+			'research',
+			Array(9).fill(entry).join(','),
+			'proposed',
+			inputs.scope,
+			inputs.exclusions,
+			inputs.acceptance,
+			inputs.verification,
+			'no',
+			'no',
+			''
+		],
+		(prompt) => prompts.push(prompt)
+	);
+	assert.ok(corrected.some((message) => /Entered 9 scope paths; the maximum is 8/u.test(message)));
+	assert.equal(
+		corrected.filter((message) => message.includes('Proposed edit paths for operator review'))
+			.length,
+		2
+	);
+	assert.ok(corrected.includes(adopted.text));
+	assert.equal(
+		prompts.filter((prompt) => prompt.startsWith('Custom development objective')).length,
+		1
+	);
+	assert.equal(prompts.filter((prompt) => prompt.startsWith('Enter research')).length, 1);
+	assert.equal(prompts.filter((prompt) => prompt.startsWith('Scope paths')).length, 2);
+});
+
+test('scope paths are validated before subsequent questions and can be corrected or cancelled', async (t) => {
+	const { root } = fixture(t);
+	const eight = Array.from({ length: 8 }, (_, index) => `tools/file-${index}.mjs`);
+	for (const paths of [inputs.paths, eight]) {
+		const prompts = [];
+		const output = await reviewSession(
+			root,
+			[...replies.slice(0, 3), paths.join(','), ...replies.slice(4), ''],
+			(prompt) => prompts.push(prompt)
+		);
+		assert.ok(prompts.some((prompt) => /^Scope paths \(maximum 8,/u.test(prompt)));
+		assert.equal(prompts.filter((prompt) => prompt.startsWith('Scope paths')).length, 1);
+		assert.ok(output.includes(prepareAssignment(root, { ...inputs, paths }).text));
+	}
+
+	const nine = [...eight, 'tools/file-8.mjs'];
+	const prompts = [];
+	const output = await reviewSession(
+		root,
+		[
+			...replies.slice(0, 3),
+			nine.join(','),
+			'../invalid',
+			eight.join(','),
+			...replies.slice(4),
+			''
+		],
+		(prompt) => prompts.push(prompt)
+	);
+	assert.ok(
+		output.some((message) =>
+			/Entered 9 scope paths; the maximum is 8\. Remove paths/u.test(message)
+		)
+	);
+	assert.ok(output.some((message) => /without traversal/u.test(message)));
+	const scopePrompts = prompts.filter((prompt) => prompt.startsWith('Scope paths'));
+	assert.equal(scopePrompts.length, 3);
+	assert.match(scopePrompts[1], /Correct the scope, or Enter to cancel/u);
+	assert.ok(
+		prompts.indexOf(scopePrompts[2]) <
+			prompts.findIndex((prompt) => prompt.startsWith('Implementation scope'))
+	);
+	assert.ok(output.includes(prepareAssignment(root, { ...inputs, paths: eight }).text));
+	assert.throws(
+		() => prepareAssignment(root, { ...inputs, paths: nine }),
+		/Entered 9 scope paths/u
+	);
+
+	const cancelledPrompts = [];
+	const cancelled = await reviewSession(
+		root,
+		[...replies.slice(0, 3), nine.join(','), ''],
+		(prompt) => cancelledPrompts.push(prompt)
+	);
+	assert.ok(!cancelledPrompts.some((prompt) => prompt.startsWith('Implementation scope')));
+	assert.ok(!cancelled.some((message) => message.startsWith('# FliHub development assignment')));
 });
 
 test('builder asks for explicit paths when there is no proposal', async (t) => {
@@ -701,7 +1005,13 @@ for (const state of ['usage-limit', 'interrupted', 'refused', 'manual', 'cancel-
 		const output = [];
 		const mayLaunch = state === 'usage-limit' || state === 'interrupted';
 		const choices = state === 'manual' ? ['2'] : ['1', state === 'cancel-export' ? '' : 'export'];
-		const answers = [...replies, approvalFor(draft), ...choices, ...(mayLaunch ? ['2'] : [])];
+		const answers = [
+			...replies,
+			approvalFor(draft),
+			...choices,
+			...(mayLaunch ? ['2'] : []),
+			...(state === 'manual' || mayLaunch ? [''] : [])
+		];
 		let launches = 0;
 		await runAssignmentBuilder({
 			question: async (prompt) => {
@@ -734,7 +1044,7 @@ for (const state of ['usage-limit', 'interrupted', 'refused', 'manual', 'cancel-
 		});
 		assert.deepEqual(answers, []);
 		assert.equal(launches, mayLaunch ? 1 : 0);
-		assert.equal(existsSync(path), mayLaunch);
+		assert.equal(existsSync(path), mayLaunch || state === 'manual');
 		assert.ok(output.some((line) => line.includes('Codex usage status: Unknown')));
 		const handoff = output.find((line) => line.startsWith('Manual handoff'));
 		if (state === 'manual' || mayLaunch) {
@@ -1133,7 +1443,8 @@ for (const hasRoadmap of [true, false]) {
 			'Cite relevant evidence',
 			'',
 			'approve draft',
-			hasRoadmap ? '2' : ''
+			hasRoadmap ? '2' : '',
+			...(hasRoadmap ? [''] : [])
 		];
 		const output = [];
 		await runIssueRecommendation({
@@ -1165,7 +1476,14 @@ for (const hasRoadmap of [true, false]) {
 		assert.match(draft, /No focused check found/u);
 		assert.match(draft, /Paths: None \(read-only review\)/u);
 		assert.doesNotMatch(draft, /Proposed edit paths|jev\.test\.mjs|node --test/u);
-		assert.ok(!output.some((line) => line.startsWith('Exported assignment')));
+		if (hasRoadmap) {
+			const id = /^Assignment ID: ([a-f0-9]{20})$/mu.exec(draft)[1];
+			const exported = `/tmp/flihub-development-assignment-${id}.txt`;
+			t.after(() => rmSync(exported, { force: true }));
+			assert.equal(readFileSync(exported, 'utf8'), draft);
+		} else {
+			assert.ok(!output.some((line) => line.startsWith('Exported assignment')));
+		}
 		assert.ok(output.some((line) => line.includes('Codex usage status: Unknown')));
 		const handoff = output.find((line) => line.startsWith('Manual handoff'));
 		if (hasRoadmap) {

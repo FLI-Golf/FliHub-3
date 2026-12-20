@@ -21,7 +21,11 @@ const sections = {
 };
 export const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-export function readArtifact(path, limit = maxBytes, { allowEmpty = false } = {}) {
+export function readArtifact(
+	path,
+	limit = maxBytes,
+	{ allowEmpty = false, requirePrivate = false } = {}
+) {
 	let fd;
 	try {
 		const entry = lstatSync(path, { bigint: true });
@@ -32,6 +36,9 @@ export function readArtifact(path, limit = maxBytes, { allowEmpty = false } = {}
 		const before = fstatSync(fd, { bigint: true });
 		if (entry.dev !== before.dev || entry.ino !== before.ino || entry.ctimeNs !== before.ctimeNs) {
 			throw new Error('Artifact changed before inspection.');
+		}
+		if (requirePrivate && (before.mode & 0o7777n) !== 0o600n) {
+			throw new Error('Artifact is unsafe. Expected private permissions (0600).');
 		}
 		if ((!allowEmpty && !before.size) || before.size > limit)
 			throw new Error(`Artifact must contain 1–${limit} bytes.`);
