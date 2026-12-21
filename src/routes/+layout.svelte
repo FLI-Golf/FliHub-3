@@ -11,6 +11,7 @@
 
 	let { children, data }: LayoutProps = $props();
 
+	const technologyActive = $derived(page.route.id === '/development/technology');
 	const studioActive = $derived(page.route.id === '/development/planning');
 	const publicLanding = $derived(
 		(page.route.id === '/' && !data.user) ||
@@ -55,7 +56,7 @@
 					FliHub
 				</a>
 				<Badge variant="secondary">{buildStatus.label}</Badge>
-				<nav class="ml-auto hidden items-center gap-1 sm:flex">
+				<nav class="ml-auto hidden items-center gap-1 overflow-x-auto sm:flex">
 					{#if data.user}
 						{#if data.platformAdmin}
 							<Button variant="ghost" href={resolve('/(app)/admin')}>Admin</Button>
@@ -68,6 +69,13 @@
 						{#if data.showGuide}
 							<Button variant="ghost" href={resolve('/development/planning/start-here')}
 								>Studio · Start here</Button
+							>
+						{/if}
+						{#if data.showTechnologyStudio}
+							<Button
+								variant={technologyActive ? 'secondary' : 'ghost'}
+								aria-current={technologyActive ? 'page' : undefined}
+								href={resolve('/development/technology')}>Technology Studio</Button
 							>
 						{/if}
 						{#if data.showExecutiveStudio}
@@ -114,6 +122,14 @@
 					{#if data.showGuide}
 						<Button variant="ghost" href={resolve('/development/planning/start-here')}
 							>Studio · Start here</Button
+						>
+					{/if}
+					{#if data.showTechnologyStudio}
+						<Button
+							size="sm"
+							variant={technologyActive ? 'secondary' : 'ghost'}
+							aria-current={technologyActive ? 'page' : undefined}
+							href={resolve('/development/technology')}>Technology Studio</Button
 						>
 					{/if}
 					{#if data.showExecutiveStudio}

@@ -1,3 +1,4 @@
+import { technologyAccess } from '$lib/server/planning/technology';
 import { dev } from '$app/env';
 import { canAccessStudio } from '$lib/server/planning/studio';
 import { canAccessPlatformAdministration } from '$lib/server/platform-admin';
@@ -26,6 +27,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, route }) => {
 
 	return {
 		showGuide: !dev && guideConfigured(dev, process.env) && (await hasStudioRole(locals)),
+		showTechnologyStudio: (await technologyAccess(locals, dev, process.env)) === 200,
 		showExecutiveStudio: await canAccessStudio(locals, dev, process.env),
 		pocketbase: {
 			/** Whether a PocketBase instance URL is configured on the server. */
