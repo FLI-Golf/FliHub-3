@@ -2,8 +2,8 @@
 
 ## Mission
 
-Make Jev a reusable, optional intelligence capability
-throughout FliHub.
+Make FliAgent the optional user-facing assistant throughout FliHub.
+Jev specializes in development intelligence. Earlier JAI milestones retain their provider names.
 
 Embed focused intelligence within existing manual
 interfaces and structured guided workflows.
@@ -15,8 +15,15 @@ Natural-language objectives remain optional.
 FliHub owns workflow progression and authoritative execution.
 See [Embedded Intelligence Workflow Architecture](INTELLIGENCE-WORKFLOW-ARCHITECTURE.md).
 
-Jev provides intelligence.
-FliHub provides authoritative execution.
+FliHub owns verified facts, rules, authorization and execution.
+
+## Knowledge workflows
+
+Planned after [#140](INTELLIGENCE-ROADMAP.md#intelligence-foundation--december-21-2026) storage and scoped retrieval pass separate acceptance. The local validator alone cannot teach or persist knowledge.
+
+- **Teach FliAgent.** An authorized contributor selects scope and purpose, cites a source revision and previews a new statement or correction beside the previous version. Submit for verification and exact human approval. Show pending, rejected and superseded states.
+- **Test FliAgent.** Run synthetic questions against a specified revision in an isolated evaluation. Compare expected answers, citations and abstentions, including revoked access and wrong-organization cases. Record mismatches for correction and retest. Passing tests cannot publish a revision.
+- **Use in context.** Show the supporting revision and a correction control beside a suggestion. Keep forms, structured choices and deterministic next steps available when intelligence is disabled or evidence is missing. Route proposed actions through the same exact operation review and server recheck across [Studio interfaces](executive-studio/ROADMAP.md#technology-studio-dependencies).
 
 ## Development baseline
 
@@ -258,7 +265,7 @@ associated regression tests.
 The existing application capability catalog remains advisory.
 A recommendation is never execution authority.
 
-Jev supplies intelligence. FliHub retains control.
+FliAgent assists users. FliHub retains control.
 
 #### First controlled operation
 
@@ -909,7 +916,7 @@ require the existing JAI-6 gates and separate authorization. See [Intelligent Ac
 ## JAI-7 — Intelligence-assisted structured workflow coordination
 
 FliHub owns workflow state, dependencies and transitions.
-Jev may recommend eligible next actions within those bounds.
+FliAgent may recommend eligible next actions within those bounds.
 
 General conversational multi-step orchestration is deferred
 as a future candidate requiring separate approval.
@@ -1010,7 +1017,7 @@ Preserve three complementary interaction modes:
 
 - Manual application navigation and forms.
 - Existing guided wizards.
-- Optional Jev-assisted workflows.
+- Optional FliAgent-assisted workflows.
 
 Reuse deterministic application services across modes.
 

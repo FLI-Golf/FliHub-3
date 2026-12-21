@@ -1,5 +1,29 @@
 # Executive Studio Roadmap
 
+## Technology Studio dependencies
+
+December 21, 2026. See the [verified report index and Project #21 status](../INTELLIGENCE-ROADMAP.md#intelligence-foundation--december-21-2026). The December 20 review recorded [PR #138](https://github.com/FLI-Golf/FliHub-3/pull/138) open and unmerged. Owner-confirmed preview checks covered persistent objective editing, restoration, navigation, protected video playback and expected access denials. Do not repeat completed checks without a specific reason. Neither walkthrough evidence nor #140 grants PR approval, production approval or closure of #124.
+
+1. **Verify access and reuse.** Account for executive access work delivered through #135 and #136. Verify #134 cutover, grant revocation and server-side isolation before activation. Reuse #128 discovery of existing capabilities and evidence. Its assessment was accepted with completion pending. Keep #127 live review separately gated.
+2. **Establish trusted context.** #140 at `d4f481e` implements contracts locally. Independent focused tests passed 5/5. Formal Jev completion remains pending. Resolve [lifecycle decisions](../INTELLIGENCE-ARCHITECTURE.md#knowledge-lifecycle), approve storage and test authorized retrieval before [Teach FliAgent and Test FliAgent](../APPLICATION-INTELLIGENCE-ROADMAP.md#knowledge-workflows).
+3. **Build shared workflows incrementally.** A minimal role-authorized Technology Studio and controlled offline conversation interface may be developed in parallel with durable knowledge infrastructure once minimum interaction and authorization contracts are ready. Clearly identify unavailable capabilities. Give Dustin a Technology Studio for inspecting evidence, testing corrections and reviewing technical changes. Give Andrew an Executive Studio for priorities and business acceptance on the same revision. Reuse components for source cards, comparisons and approval panels. Define reusable actions with typed inputs, eligibility and exact review. Compose them into deterministic workflows with recovery and evidence history (#129–#133). Apply [responsibility and approval rules](DECISIONS.md#decision-14--shared-studios-and-separate-approvals).
+4. **Combine controls and conversation.** Keep keyboard, form and button paths alongside optional text and speech. Let FliAgent ask dismissible proactive questions about missing evidence or conflicting requirements. Show the resulting proposed edits before review. Jev supplies development advice only. FliHub owns verified facts, rules, authorization and execution.
+5. **Add voice after consent and accessibility review.** Reuse distinct [voice profiles](DECISIONS.md#decision-15--interaction-and-voice) for FliAgent and Jev. Provide opt-in microphone access with visible recording state, stop, cancel and editable transcript. Offer playback with pause, replay, speed, mute and captions. Resume an authorized draft on mobile after rechecking grants and revision. Never resume recording or approval automatically. Test denied microphone access, screen readers, interrupted sessions and text-only completion before Dustin’s voice-enabled walkthrough.
+
+### Planned video review
+
+Reuse Playwright capture, protected media delivery, narration and synchronized captions across three explicitly labeled outputs. Use synthetic fixtures and review for private data before sharing.
+
+- **HTML concept** shows a proposed sequence using static screens.
+- **Component prototype** exercises isolated controls with simulated dependencies and identifies mocked results.
+- **Verified functional video** records a passing end-to-end workflow on an identified build. Link the test result, revision and environment. Reverify after changes. Only this mode demonstrates working integration within the tested scope.
+
+Owners still need to select the first walkthrough, approve knowledge and audio policies and decide release readiness independently. A video cannot substitute for either executive decision.
+
+## Historical phase baseline
+
+The phase descriptions and sequencing below preserve the original status at planning time, including then-uncommitted work, provider names and issue creation notes. The December update above governs later evidence.
+
 Status: Phase 3A worktree foundation accepted offline; Phase 3A.1 design direction approved; later phases planned.
 
 This document defines the planning and implementation phases for Executive Studio under issue #124. Phase 3A has an uncommitted, undeployed application foundation; the remaining phases are not implemented or live.

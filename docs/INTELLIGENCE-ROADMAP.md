@@ -2,9 +2,22 @@
 
 **Status:** AI-1 through AI-1E support a scoped synthetic workflow and manual local development console. Jev-directed application development remains gated. The owner accepted the consolidated manual CE-3D checkpoint on November 30, 2026.
 
+## Intelligence Foundation — December 21, 2026
+
+[Issue #140](https://github.com/FLI-Golf/FliHub-3/issues/140) is open under open [#124](https://github.com/FLI-Golf/FliHub-3/issues/124). [Project #21, FliHub Development](https://github.com/orgs/FLI-Golf/projects/21) lists #140 in 📋 Planning. The saved 🧠 Intelligence Foundation view filters by `label:"Intelligence Foundation"`. Board status and local delivery are separate.
+
+- **Implemented locally.** `d4f481e987e7c19ce405e185d0d96ef71b8daa09` adds strict TypeScript knowledge contracts, runtime validation and synthetic tests.
+- **Independently tested.** The checkpoint records 5/5 focused tests passing. The human assessment was accepted. Formal Jev completion remains pending. Production approval has not been granted.
+- **Planned, each phase separately authorized.** Resolve [knowledge lifecycle decisions](INTELLIGENCE-ARCHITECTURE.md#knowledge-lifecycle) before Phase 2 storage. Phase 3 requires server-authorized retrieval. A minimal offline Technology Studio may progress in parallel with knowledge storage and retrieval. Phase 4 supports [Teach and Test FliAgent](APPLICATION-INTELLIGENCE-ROADMAP.md#knowledge-workflows) and [Technology Studio](executive-studio/ROADMAP.md#technology-studio-dependencies). No phase enables live providers or engineering dispatch.
+
+Integrity-verified report references (all revision r1, private contents retained separately):
+
+- December 20, 2026 — `strategic-reconciliation-owner-plan-20261220-r1.md`, `strategic-reconciliation-admin-corrections-20261220-r1.md`, `intelligence-foundation-labeling-20261220-r1.md` and `issue-124-pr-138-executive-studio-review-20261220-r1.md` establish planning, tracking and separate preview review history.
+- December 21, 2026 — `issue-128-discovery-20261221-r1.txt` and `issue-128-human-assessment-20261221-r1.txt` document reuse discovery. `issue-140-phase1-implementation-20261221-r1.txt`, `issue-140-phase1-human-assessment-20261221-r1.txt` and `intelligence-foundation-checkpoint-20261221-r1.md` distinguish implementation, assessment and local commit.
+
 ## Objective
 
-Introduce optional AI-assisted decisions without compromising deterministic business rules, tenant isolation, or existing workflows. Jev is the selected provider; intelligence remains an optional application capability.
+Introduce optional AI-assisted decisions without compromising deterministic business rules, tenant isolation, or existing workflows. FliAgent serves users. Jev specializes in development intelligence. Historical Jev provider references retain their original technical meaning. FliHub owns verified facts, rules, authorization and execution.
 
 ## Application intelligence direction
 

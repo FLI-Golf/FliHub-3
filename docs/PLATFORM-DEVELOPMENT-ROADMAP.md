@@ -4,6 +4,12 @@ Date: November 26, 2026.
 
 Status: Owner-directed development planning.
 
+## December 21, 2026 coordination update
+
+[Project #21 and issue #140](INTELLIGENCE-ROADMAP.md#intelligence-foundation--december-21-2026) track shared knowledge under #124. Local contracts at `d4f481e` passed five independent focused tests. Formal Jev completion is pending and production is unapproved. Keep the existing JAI-5F priority and charity, engineering and provider gates intact.
+
+Reuse scoped knowledge and [Executive Studio components](executive-studio/ROADMAP.md#technology-studio-dependencies) for a future branded Organization Studio only after separate authorization, tenant isolation tests and branding decisions. Organization roles must never inherit executive or platform grants. Keep activity permissions distinct. Branding, platform administration and catalog expansion remain deferred.
+
 ## Purpose
 
 Maintain a central inventory of FliHub development tracks,
@@ -28,9 +34,9 @@ the platform incrementally.
 
 ## Governing intelligence principles
 
-**Jev supplies intelligence. FliHub retains control.**
+**FliAgent assists users. Jev supports development.**
 
-**FliHub guides the process. Jev helps improve the decisions.**
+**FliHub owns verified facts, rules, authorization and execution.**
 
 Structured workflows remain the primary interaction model.
 

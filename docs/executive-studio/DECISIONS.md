@@ -130,12 +130,26 @@ The governing repo documents remain authoritative for standards, security, and a
 
 ## Decision 13 — Executive identity and access direction
 
+The following records the original design checkpoint. See the [December update](ROADMAP.md#technology-studio-dependencies) for subsequent access work.
+
 Phase 3A.1 is an owner-approved design direction, not implemented functionality. Reuse existing PocketBase user authentication and investigate existing platform authorization patterns before implementation. Keep executive roles separate from organization memberships, supporting multiple users per role and multiple roles per user.
 
 Executive Leadership and Technology Leadership are the initial role categories. Executive Advisor and Executive Administrator are proposed future categories. A future Admin → Executive Access interface should grant, modify, and revoke access without code changes or redeployment. Access and permissions must be enforced server-side, and durable role-based authorization must replace the development account-ID allowlist before production activation.
 
 Preserve existing objectives, discussions, attribution, and revision history. Andrew retains business acceptance authority, and Dustin retains exclusive production merge authority; Technology Leadership membership does not automatically grant production merge authority. Jev may use authorized role context but remains advisory. Production activation and live TypeSafe calls remain separately authorized.
 
+## Decision 14 — Shared Studios and separate approvals
+
+Andrew’s Executive Studio and Dustin’s Technology Studio are role-aware views of shared objectives, discussion, evidence and revision history. A person may hold multiple responsibilities and switch context. Show the active responsibility and the scope of each action. Adapt onboarding to responsibilities, experience and unfinished tasks. Allow replay, skipping and manual navigation. Preferences and onboarding never confer permissions.
+
+Andrew records business acceptance. Dustin records technical and security acceptance and retains exclusive production merge authority. Track each decision separately against the exact revision and evidence. Invalidate affected approvals on changes and require fresh review. Neither approval triggers merge or deployment. Multiple roles do not collapse the two decisions.
+
+## Decision 15 — Interaction and voice
+
+FliAgent is the user-facing assistant. Jev advises on development. FliHub owns verified facts, rules, authorization and execution. Use distinct, identifiable assistant voice profiles. Personal voices require explicit, purpose-specific, revocable consent from the speaker before capture or use. Disable use on withdrawal and offer a standard voice or text. Resolve audio retention, deletion, provider processing and consent records before implementation.
+
+A transcript, spoken response or proactive question cannot authorize an operation. Preserve accessible structured controls and exact review for every input mode. Intelligence remains optional, server-only and disabled by default.
+
 ## Open status
 
-These decisions describe the target operating policy for Executive Studio. Phase 3A.1 is approved as a design direction only; future implementation and activation remain subject to their respective authorization and acceptance gates.
+The [#140 evidence record](../INTELLIGENCE-ROADMAP.md#intelligence-foundation--december-21-2026) covers local contracts and testing. The shared Studio and voice decisions describe planned behavior. Access cutover, PR #138, provider use and production activation each retain separate review and approval.

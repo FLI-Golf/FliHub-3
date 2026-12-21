@@ -1,5 +1,15 @@
 # FliHub Intelligence — Architecture
 
+## Knowledge lifecycle
+
+At [#140 Phase 1](INTELLIGENCE-ROADMAP.md#intelligence-foundation--december-21-2026), `src/lib/server/intelligence/knowledge/contracts.ts` parses a closed record into an untrusted candidate or returns null. A fact, rule or guidance statement carries an ID, version, optional earlier correction target, source reference and revision, review claims, scope and purpose. Application purposes reuse objective and capability checks. Even a valid “approved” claim proves neither provenance nor access.
+
+**Owner decisions before persistence.** Define who can submit, verify, approve and revoke each category and scope. Decide identity and version uniqueness, concurrent correction conflicts, required source evidence (including independent corroboration of AI suggestions), retention, deletion and the minimum audit history that survives deletion.
+
+**Planned storage.** Bind provenance, verification evidence and human approval to an immutable revision. A correction creates a linked revision with fresh review. Preserve prior decisions under the retention policy. Resolve disputes and explicitly supersede obsolete revisions before serving a replacement. Test conflicting edits, revocation and deletion on synthetic records.
+
+**Planned retrieval.** Resolve actor, grants, organization and activity on the server for each purpose. Reject cross-scope access and exclude disputed, stale, superseded or unapproved material. Return minimal authorized context with source revisions or abstain. Test tenant isolation and changed grants before connecting FliAgent or development-only Jev. FliHub owns verified facts, rules, authorization and execution. Knowledge cannot grant capabilities or change executable rules.
+
 ## Application foundation
 
 `src/lib/server/intelligence/` contains the shared service, decision definitions, validators and disabled, mock and Jev providers. The server entry point creates one instance per process. At the original foundation checkpoint there were no application route or PocketBase callers.
@@ -15,7 +25,7 @@ Application intelligence follows
 
 FliHub owns structured workflow progression, context
 construction, eligibility, validation and authoritative
-execution. Jev supplies optional contextual recommendations.
+execution. FliAgent presents optional contextual recommendations.
 
 Keep provider decisions separate from domain authorization.
 Reuse appropriate deterministic services and exact review
